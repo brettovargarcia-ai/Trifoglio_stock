@@ -1,0 +1,4653 @@
+'use client';
+
+import React, { useState, useEffect, useMemo } from 'react';
+import { motion } from 'motion/react';
+import {
+  Package,
+  Truck,
+  PlusCircle,
+  BarChart2,
+  ListFilter,
+  Search,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  AlertTriangle,
+  CheckCircle2,
+  ArrowUpRight,
+  ArrowDownRight,
+  RotateCcw,
+  Trash2,
+  Calendar,
+  Box,
+  TrendingUp,
+  Layers,
+  Info,
+  ChevronDown,
+  ChevronUp,
+  Printer,
+  History,
+  User,
+  Lock,
+  LogOut,
+  ShieldCheck,
+  Eye,
+  EyeOff,
+  Phone,
+  UserPlus,
+  Smartphone,
+  Sparkles,
+  ArrowRight,
+  Mail,
+  Clock,
+  Timer,
+  Zap,
+  QrCode,
+  Scan,
+  Tag
+} from 'lucide-react';
+import QRScannerModal, { ParsedQRData } from '@/components/QRScannerModal';
+import QRStickerModal, { QRStickerData } from '@/components/QRStickerModal';
+import {
+  BarChart,
+  Bar,
+  LineChart,
+  Line,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
+  PieChart,
+  Pie,
+  Cell,
+  Legend
+} from 'recharts';
+import jsPDF from 'jspdf';
+import autoTable from 'jspdf-autotable';
+
+// ─── MASTER DATA & CONSTANTS ──────────────────────────────────────────────────
+const EMPAQUES_BASE = [
+  '40002249', '40002252', '40002438', '40002483', '40002522', '40002543',
+  '40002548', '40002968', '40002974', '40002975', '40002978', '40002982',
+  '40003172', '40002969', '40002579', '40003399', '40003286'
+];
+
+const UN_PQ: Record<string, number> = {
+  '40002249': 100,
+  '40002252': 50,
+  '40002438': 50,
+  '40002483': 50,
+  '40002522': 50,
+  '40002543': 50,
+  '40002548': 50,
+  '40002968': 50,
+  '40002974': 50,
+  '40002975': 50,
+  '40002978': 50,
+  '40002982': 50,
+  '40003172': 50,
+  '40002969': 50,
+  '40002579': 50,
+  '40003399': 50,
+  '40003286': 50,
+};
+
+const DESTINOS_POPULARES = [
+  'Chaide Chaide',
+  'Planta Principal',
+  'Bodega Central',
+  'Cliente Directo',
+  'Distribuidor Zona Norte',
+  'Distribuidor Zona Sur'
+];
+
+const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4', '#84cc16', '#6366f1'];
+
+interface UserSession {
+  usuario: string;
+  nombre: string;
+  rol: string;
+  avatar: string;
+  metodo?: string;
+}
+
+const DEMO_USERS = [
+  {
+    usuario: 'supervision@trifoglio.ec',
+    password: '123',
+    nombre: 'Mariana Ríos',
+    rol: 'Supervisora de Operaciones',
+    avatar: 'MR',
+    color: 'bg-emerald-600'
+  },
+  {
+    usuario: 'despachos@trifoglio.ec',
+    password: '123',
+    nombre: 'Jorge Silva',
+    rol: 'Coordinador de Despachos',
+    avatar: 'JS',
+    color: 'bg-amber-600'
+  }
+];
+
+interface Movimiento {
+  id: number;
+  fecha: string;
+  hora: string;
+  tipo: 'entrada' | 'salida';
+  sku: string;
+  lote?: string;
+  descripcion?: string;
+  cantidad: number; // unidades
+  paquetes?: number;
+  destinoONota: string;
+  documento?: string;
+}
+
+interface AccionAuditoria {
+  id: string;
+  usuarioEmail: string;
+  usuarioNombre: string;
+  tipoAccion: 'Entrada Registrada' | 'Despacho Generado' | 'Escaneo QR' | 'Ticket Impreso' | 'Reversión' | 'Reporte Exportado' | 'Inicio de Sesión';
+  detalle: string;
+  fecha: string;
+  hora: string;
+  badgeColor: 'amber' | 'blue' | 'emerald' | 'purple' | 'cyan' | 'red';
+}
+
+// ── COMPONENTE DE LOGO VECTORIAL PROFESIONAL DE TRIFOGLIO EC ────────────────
+// Isotipo basado en trébol de 4 hojas (Trifoglio) integrado con núcleo de caja de inventario y producción
+const TrifoglioLogo = ({ className = "w-8 h-8", size = 32 }: { className?: string; size?: number }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 100 100"
+    fill="none"
+    xmlns="http://www.w3.org/2000/svg"
+    className={className}
+  >
+    <defs>
+      <linearGradient id="cloverGrad1" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#10B981" />
+        <stop offset="100%" stopColor="#059669" />
+      </linearGradient>
+      <linearGradient id="cloverGrad2" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#3B82F6" />
+        <stop offset="100%" stopColor="#1D4ED8" />
+      </linearGradient>
+      <linearGradient id="cloverGrad3" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#34D399" />
+        <stop offset="100%" stopColor="#10B981" />
+      </linearGradient>
+      <linearGradient id="cloverGrad4" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#60A5FA" />
+        <stop offset="100%" stopColor="#2563EB" />
+      </linearGradient>
+    </defs>
+    
+    {/* Base Contenedora de Bodega */}
+    <rect x="6" y="6" width="88" height="88" rx="22" fill="#0F172A" stroke="#1E293B" strokeWidth="3" />
+    
+    {/* Trébol de 4 Hojas (Trifoglio) */}
+    {/* Hoja Superior - Control Verde */}
+    <path
+      d="M50 50 C38 28 26 26 36 14 C46 2 54 2 64 14 C74 26 62 28 50 50 Z"
+      fill="url(#cloverGrad1)"
+    />
+    
+    {/* Hoja Derecha - Despacho Azul */}
+    <path
+      d="M50 50 C72 38 74 26 86 36 C98 46 98 54 86 64 C74 74 72 62 50 50 Z"
+      fill="url(#cloverGrad2)"
+    />
+    
+    {/* Hoja Inferior - Producción Esmeralda */}
+    <path
+      d="M50 50 C62 72 74 74 64 86 C54 98 46 98 36 86 C26 74 38 72 50 50 Z"
+      fill="url(#cloverGrad3)"
+    />
+    
+    {/* Hoja Izquierda - Entrada Azul Claro */}
+    <path
+      d="M50 50 C28 62 26 74 14 64 C2 54 2 46 14 36 C26 26 28 38 50 50 Z"
+      fill="url(#cloverGrad4)"
+    />
+    
+    {/* Tallo del Trébol */}
+    <path
+      d="M50 50 Q48 76 38 90"
+      stroke="#10B981"
+      strokeWidth="5"
+      strokeLinecap="round"
+      fill="none"
+    />
+    
+    {/* Núcleo de Caja Iso de Inventario */}
+    <path d="M50 38 L62 44 L50 50 L38 44 Z" fill="#FFFFFF" opacity="0.95" />
+    <path d="M38 44 L50 50 L50 62 L38 56 Z" fill="#CBD5E1" opacity="0.85" />
+    <path d="M50 50 L62 44 L62 56 L50 62 Z" fill="#94A3B8" opacity="0.95" />
+  </svg>
+);
+
+export default function App() {
+  const [isMounted, setIsMounted] = useState(false);
+
+  // ── ESTADO DE SESIÓN / AUTENTICACIÓN Y REGISTRO ────────────────────────────
+  const [userSession, setUserSession] = useState<UserSession | null>(null);
+
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [regMethod, setRegMethod] = useState<'google' | 'phone' | 'email'>('google');
+
+  // Login Estado
+  const [loginUsuario, setLoginUsuario] = useState('supervision@trifoglio.ec');
+  const [loginPassword, setLoginPassword] = useState('123');
+  const [showPassword, setShowPassword] = useState(false);
+  const [loginError, setLoginError] = useState('');
+  const [isLoggingIn, setIsLoggingIn] = useState(false);
+
+  // Google Registration / Login Modal
+  const [showGoogleModal, setShowGoogleModal] = useState(false);
+  const [customGoogleEmail, setCustomGoogleEmail] = useState('');
+  const [customGoogleName, setCustomGoogleName] = useState('');
+
+  // Teléfono Registration / Login State
+  const [regNombrePhone, setRegNombrePhone] = useState('');
+  const [regCountryCode, setRegCountryCode] = useState('+593');
+  const [regTelefono, setRegTelefono] = useState('');
+  const [regRolPhone, setRegRolPhone] = useState('Operador de Bodega');
+  const [phoneStep, setPhoneStep] = useState<'form' | 'otp'>('form');
+  const [otpInput, setOtpInput] = useState('');
+  const [simulatedOtp, setSimulatedOtp] = useState('');
+
+  // Email Registration State
+  const [regNombreEmail, setRegNombreEmail] = useState('');
+  const [regEmailInput, setRegEmailInput] = useState('');
+  const [regPasswordInput, setRegPasswordInput] = useState('');
+  const [regRolEmail, setRegRolEmail] = useState('Operador de Bodega');
+
+  const handleLogin = (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError('');
+
+    if (!loginUsuario.trim() || !loginPassword.trim()) {
+      setLoginError('Por favor ingresa tu usuario y contraseña.');
+      return;
+    }
+
+    setIsLoggingIn(true);
+
+    setTimeout(() => {
+      const foundDemo = DEMO_USERS.find(
+        u => u.usuario.toLowerCase() === loginUsuario.trim().toLowerCase()
+      );
+
+      let sessionObj: UserSession;
+      if (foundDemo) {
+        sessionObj = {
+          usuario: foundDemo.usuario,
+          nombre: foundDemo.nombre,
+          rol: foundDemo.rol,
+          avatar: foundDemo.avatar,
+          metodo: 'email'
+        };
+      } else {
+        const namePart = loginUsuario.split('@')[0] || 'Usuario';
+        const formattedName = namePart.charAt(0).toUpperCase() + namePart.slice(1);
+        sessionObj = {
+          usuario: loginUsuario.trim(),
+          nombre: formattedName,
+          rol: 'Operador de Planta',
+          avatar: namePart.slice(0, 2).toUpperCase(),
+          metodo: 'email'
+        };
+      }
+
+      setUserSession(sessionObj);
+      localStorage.setItem('tf_user_session', JSON.stringify(sessionObj));
+      registrarAccionAuditoria('Inicio de Sesión', `Acceso al sistema como ${sessionObj.nombre} (${sessionObj.rol})`, 'emerald', sessionObj);
+      setIsLoggingIn(false);
+    }, 400);
+  };
+
+  const handleGoogleAuth = (selectedEmail?: string, selectedName?: string) => {
+    setLoginError('');
+    const email = selectedEmail?.trim() || customGoogleEmail.trim();
+
+    if (!email) {
+      setShowGoogleModal(true);
+      return;
+    }
+
+    setIsLoggingIn(true);
+    const emailPrefix = email.split('@')[0] || 'Usuario';
+    const formattedName = emailPrefix.charAt(0).toUpperCase() + emailPrefix.slice(1);
+    const name = selectedName?.trim() || customGoogleName.trim() || formattedName;
+    const initials = name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'G';
+
+    setTimeout(() => {
+      const sessionObj: UserSession = {
+        usuario: email,
+        nombre: name,
+        rol: 'Operador (Google)',
+        avatar: initials,
+        metodo: 'google'
+      };
+      setUserSession(sessionObj);
+      localStorage.setItem('tf_user_session', JSON.stringify(sessionObj));
+      registrarAccionAuditoria('Inicio de Sesión', `Acceso autenticado con Google como ${sessionObj.nombre}`, 'emerald', sessionObj);
+      setIsLoggingIn(false);
+      setShowGoogleModal(false);
+    }, 400);
+  };
+
+  const handlePhoneSendOtp = (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError('');
+    if (!regNombrePhone.trim()) {
+      setLoginError('Por favor ingresa tu nombre completo.');
+      return;
+    }
+    if (!regTelefono.trim() || regTelefono.length < 6) {
+      setLoginError('Ingresa un número de teléfono móvil válido.');
+      return;
+    }
+    const code = Math.floor(1000 + Math.random() * 9000).toString();
+    setSimulatedOtp(code);
+    setOtpInput(code); // Pre-fill for user convenience
+    setPhoneStep('otp');
+  };
+
+  const handlePhoneVerifyOtp = (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError('');
+    if (otpInput !== simulatedOtp && otpInput !== '1234') {
+      setLoginError(`Código incorrecto. Tu código de prueba es: ${simulatedOtp}`);
+      return;
+    }
+    setIsLoggingIn(true);
+    setTimeout(() => {
+      const fullPhone = `${regCountryCode} ${regTelefono.trim()}`;
+      const initials = regNombrePhone.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'TEL';
+      const sessionObj: UserSession = {
+        usuario: fullPhone,
+        nombre: regNombrePhone.trim(),
+        rol: regRolPhone,
+        avatar: initials,
+        metodo: 'phone'
+      };
+      setUserSession(sessionObj);
+      localStorage.setItem('tf_user_session', JSON.stringify(sessionObj));
+      setIsLoggingIn(false);
+    }, 400);
+  };
+
+  const handleEmailRegisterSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    setLoginError('');
+    if (!regNombreEmail.trim() || !regEmailInput.trim() || !regPasswordInput.trim()) {
+      setLoginError('Por favor completa todos los campos requeridos.');
+      return;
+    }
+    if (regPasswordInput.length < 3) {
+      setLoginError('La contraseña debe contener al menos 3 caracteres.');
+      return;
+    }
+    setIsLoggingIn(true);
+    setTimeout(() => {
+      const initials = regNombreEmail.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'US';
+      const sessionObj: UserSession = {
+        usuario: regEmailInput.trim(),
+        nombre: regNombreEmail.trim(),
+        rol: regRolEmail,
+        avatar: initials,
+        metodo: 'email'
+      };
+      setUserSession(sessionObj);
+      localStorage.setItem('tf_user_session', JSON.stringify(sessionObj));
+      setIsLoggingIn(false);
+    }, 400);
+  };
+
+  const handleLogout = () => {
+    setUserSession(null);
+    localStorage.removeItem('tf_user_session');
+  };
+
+  // ── ESTADOS PRINCIPALES DE BODEGA & AUDITORÍA ────────────────────────────────
+  const [stock, setStock] = useState<Record<string, number>>({});
+  const [movimientos, setMovimientos] = useState<Movimiento[]>([]);
+  const [accionesAuditoria, setAccionesAuditoria] = useState<AccionAuditoria[]>([]);
+
+  const registrarAccionAuditoria = (
+    tipoAccion: AccionAuditoria['tipoAccion'],
+    detalle: string,
+    badgeColor: AccionAuditoria['badgeColor'] = 'blue',
+    sessionOverriding?: UserSession
+  ) => {
+    const session = sessionOverriding || userSession;
+    if (!session) return;
+    const nuevaAccion: AccionAuditoria = {
+      id: Date.now().toString() + Math.random().toString(36).substring(2, 5),
+      usuarioEmail: session.usuario,
+      usuarioNombre: session.nombre,
+      tipoAccion,
+      detalle,
+      fecha: hoy(),
+      hora: horaActual(),
+      badgeColor
+    };
+    setAccionesAuditoria(prev => {
+      const actualizada = [nuevaAccion, ...prev].slice(0, 50);
+      try {
+        localStorage.setItem('tf_acciones_auditoria', JSON.stringify(actualizada));
+      } catch {}
+      return actualizada;
+    });
+  };
+
+  const ultimasAccionesUsuario = useMemo(() => {
+    if (!userSession) return [];
+    return accionesAuditoria
+      .filter(a => a.usuarioEmail === userSession.usuario || a.usuarioNombre === userSession.nombre)
+      .slice(0, 5);
+  }, [accionesAuditoria, userSession]);
+
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'entrada' | 'entrega' | 'historico' | 'eficiencia'>('dashboard');
+  const [expandedMovs, setExpandedMovs] = useState<Record<number, boolean>>({});
+  const [expandedSkus, setExpandedSkus] = useState<Record<string, boolean>>({});
+  const [filtroEficienciaSku, setFiltroEficienciaSku] = useState('');
+  const [modoGraficoEficiencia, setModoGraficoEficiencia] = useState<'meta' | 'maximo'>('meta');
+  const [ultimoDespachoBanner, setUltimoDespachoBanner] = useState<{
+    mov: Movimiento;
+    stockRestante: number;
+  } | null>(null);
+
+  // ── ESTADOS Y CALLBACKS PARA ESCÁNER DE CÓDIGOS QR / BARRAS ────────────────
+  const [qrScannerModalOpen, setQrScannerModalOpen] = useState(false);
+  const [qrScannerTargetTab, setQrScannerTargetTab] = useState<'entrada' | 'entrega'>('entrada');
+  const [scanToast, setScanToast] = useState<string | null>(null);
+
+  // ── ESTADOS Y MÉTODOS PARA GENERACIÓN DE STICKERS / ETIQUETAS QR ───────────
+  const [qrStickerModalOpen, setQrStickerModalOpen] = useState(false);
+  const [selectedStickerData, setSelectedStickerData] = useState<QRStickerData | null>(null);
+
+  const abrirGeneradorSticker = (
+    sku: string,
+    lote?: string,
+    unidades?: number,
+    paquetes?: number,
+    descripcion?: string,
+    documento?: string
+  ) => {
+    const unPqVal = UN_PQ[sku] || 50;
+    const finalUnits = unidades !== undefined ? unidades : unPqVal;
+    const finalPaqs = paquetes !== undefined ? paquetes : Math.max(1, Math.floor(finalUnits / unPqVal));
+
+    setSelectedStickerData({
+      sku,
+      lote: lote || generarLoteQuincena(hoy()),
+      unidades: finalUnits,
+      paquetes: finalPaqs,
+      descripcion: descripcion || `Empaque ${sku}`,
+      documento,
+      fechaIngreso: hoy()
+    });
+    setQrStickerModalOpen(true);
+  };
+
+  const handleScanSuccess = (data: ParsedQRData) => {
+    const scannedSku = data.sku;
+    if (!scannedSku) return;
+
+    if (qrScannerTargetTab === 'entrada') {
+      const matchSku = listaSkus.find(s => s.toLowerCase() === scannedSku.toLowerCase());
+      if (matchSku) {
+        setEntSku(matchSku);
+      } else {
+        setEntSku('OTRO');
+        setEntSkuCustom(scannedSku);
+      }
+
+      if (data.lote) setEntLote(data.lote);
+      if (data.descripcion) setEntDescripcion(data.descripcion);
+      if (data.cantidad && !isNaN(data.cantidad)) setEntCant(String(data.cantidad));
+
+      setActiveTab('entrada');
+      setScanToast(`📷 Código QR / Barras detectado: SKU ${scannedSku} cargado en Inventario`);
+      registrarAccionAuditoria('Escaneo QR', `SKU escaneado: ${scannedSku} para Carga de Stock`, 'emerald');
+      setTimeout(() => setScanToast(null), 5000);
+    } else if (qrScannerTargetTab === 'entrega') {
+      const matchSku = listaSkus.find(s => s.toLowerCase() === scannedSku.toLowerCase());
+      if (matchSku) {
+        setSalSku(matchSku);
+      } else {
+        alert(`El SKU escaneado "${scannedSku}" no se encuentra en el listado de productos de bodega.`);
+        return;
+      }
+
+      if (data.cantidad && !isNaN(data.cantidad)) setSalCant(String(data.cantidad));
+      if (data.documento) setSalDoc(data.documento);
+
+      setActiveTab('entrega');
+      setScanToast(`📷 Código QR / Barras detectado: SKU ${scannedSku} cargado para Entrega`);
+      registrarAccionAuditoria('Escaneo QR', `SKU escaneado: ${scannedSku} para Registro de Entrega`, 'emerald');
+      setTimeout(() => setScanToast(null), 5000);
+    }
+  };
+
+  const toggleExpandMov = (id: number) => {
+    setExpandedMovs(prev => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const toggleExpandSku = (sku: string) => {
+    setExpandedSkus(prev => ({ ...prev, [sku]: !prev[sku] }));
+  };
+
+  // ── ESTADO Y LÓGICA PARA LIMPIAR DATOS DE PRUEBA ───────────────────────────
+  const [showClearDataModal, setShowClearDataModal] = useState(false);
+
+  const handleLimpiarDatos = () => {
+    setStock({});
+    setMovimientos([]);
+    localStorage.removeItem('tf_stock');
+    localStorage.removeItem('tf_movimientos');
+    localStorage.removeItem('tf_despachos');
+    setShowClearDataModal(false);
+    setScanToast('✨ Se han borrado todos los datos de prueba. La aplicación está totalmente limpia para producción.');
+    setTimeout(() => setScanToast(null), 6000);
+  };
+
+  // ── IMPRIMIR TICKET DE DESPACHO PARA TRANSPORTISTA (PDF) ────────────────────
+  const imprimirTicketTransportista = (mov: Movimiento, stockRestanteForzado?: number) => {
+    const doc = new jsPDF({
+      orientation: 'portrait',
+      unit: 'mm',
+      format: [80, 160] // Tamaño comprobante / recibo térmico (80mm x 160mm)
+    });
+
+    const unPq = UN_PQ[mov.sku] || 50;
+    const paqDesp = Math.floor(mov.cantidad / unPq);
+    const restoDesp = mov.cantidad % unPq;
+
+    const stockActual = stockRestanteForzado !== undefined ? stockRestanteForzado : (stock[mov.sku] || 0);
+    const paqStock = Math.floor(stockActual / unPq);
+    const restoStock = stockActual % unPq;
+
+    // Encabezado del Ticket
+    doc.setFont("Helvetica", "bold");
+    doc.setFontSize(11);
+    doc.text("TRIFOGLIO EC", 40, 10, { align: "center" });
+
+    doc.setFontSize(8);
+    doc.setFont("Helvetica", "bold");
+    doc.text("COMPROBANTE DE DESPACHO", 40, 14.5, { align: "center" });
+    doc.setFont("Helvetica", "normal");
+    doc.setFontSize(7.5);
+    doc.text("TICKET PARA TRANSPORTISTA", 40, 18.5, { align: "center" });
+
+    doc.setLineWidth(0.3);
+    doc.line(5, 21, 75, 21);
+
+    let y = 26;
+    doc.setFontSize(8);
+
+    // Folio y Fecha
+    doc.setFont("Helvetica", "bold");
+    doc.text(`Folio: #DESP-${mov.id.toString().slice(-6)}`, 5, y);
+    y += 4.5;
+    doc.setFont("Helvetica", "normal");
+    doc.text(`Fecha: ${mov.fecha}   Hora: ${mov.hora}`, 5, y);
+    y += 5;
+
+    doc.line(5, y, 75, y);
+    y += 5;
+
+    // Datos de Destino y Guía
+    doc.setFont("Helvetica", "bold");
+    doc.text("DESTINO / CLIENTE:", 5, y);
+    y += 4;
+
+    doc.setFont("Helvetica", "normal");
+    doc.text(`${mov.destinoONota}`, 5, y);
+    y += 4.5;
+
+    if (mov.documento) {
+      doc.setFont("Helvetica", "bold");
+      doc.text("GUÍA / DOC:", 5, y);
+      doc.setFont("Helvetica", "normal");
+      doc.text(`${mov.documento}`, 26, y);
+      y += 4.5;
+    }
+
+    doc.line(5, y, 75, y);
+    y += 5;
+
+    // Detalle de Mercancía Despachada
+    doc.setFont("Helvetica", "bold");
+    doc.text("MERCANCÍA DESPACHADA:", 5, y);
+    y += 4.5;
+
+    doc.setFont("Helvetica", "normal");
+    doc.text(`SKU / Empaque:`, 5, y);
+    doc.setFont("Helvetica", "bold");
+    doc.text(`${mov.sku}`, 38, y);
+    y += 4;
+
+    doc.setFont("Helvetica", "normal");
+    doc.text(`Presentación:`, 5, y);
+    doc.text(`${unPq} un/paquete`, 38, y);
+    y += 4;
+
+    doc.setFont("Helvetica", "bold");
+    doc.text(`Paquetes:`, 5, y);
+    doc.text(`${paqDesp} paq ${restoDesp > 0 ? `(+${restoDesp} un)` : ''}`, 38, y);
+    y += 4.5;
+
+    doc.setFont("Helvetica", "bold");
+    doc.text(`TOTAL UNIDADES:`, 5, y);
+    doc.setFontSize(9);
+    doc.text(`${mov.cantidad.toLocaleString()} un`, 38, y);
+    doc.setFontSize(8);
+    y += 5.5;
+
+    doc.line(5, y, 75, y);
+    y += 5;
+
+    // Constancia de Stock Restante
+    doc.setFont("Helvetica", "bold");
+    doc.text("CONSTANCIA EN BODEGA:", 5, y);
+    y += 4.5;
+
+    doc.setFont("Helvetica", "normal");
+    doc.text(`Stock Restante (Paq):`, 5, y);
+    doc.text(`${paqStock} paq ${restoStock > 0 ? `(+${restoStock} un)` : ''}`, 38, y);
+    y += 4;
+
+    doc.setFont("Helvetica", "normal");
+    doc.text(`Stock Total Restante:`, 5, y);
+    doc.setFont("Helvetica", "bold");
+    doc.text(`${stockActual.toLocaleString()} un`, 38, y);
+    y += 6;
+
+    doc.line(5, y, 75, y);
+    y += 7;
+
+    // Recibido Conforme / Firma Transportista
+    doc.setFont("Helvetica", "bold");
+    doc.setFontSize(7.5);
+    doc.text("FIRMA Y RECIBIDO TRANSPORTISTA:", 5, y);
+    y += 11;
+
+    doc.setLineWidth(0.2);
+    doc.line(15, y, 65, y);
+    y += 3.5;
+    doc.setFont("Helvetica", "normal");
+    doc.setFontSize(7);
+    doc.text("Nombre / Firma Transportista", 40, y, { align: "center" });
+
+    y += 8;
+    doc.text("Planta Trifoglio EC - Control de Salidas", 40, y, { align: "center" });
+
+    registrarAccionAuditoria('Ticket Impreso', `Guía Transportista SKU ${mov.sku} (${mov.cantidad.toLocaleString()} un)`, 'purple');
+
+    doc.save(`Ticket_Despacho_${mov.sku}_${mov.fecha}.pdf`);
+  };
+
+  // Cargar estado inicial desde localStorage al montar en el cliente (evita hydration mismatch)
+  useEffect(() => {
+    const timer = setTimeout(() => setIsMounted(true), 0);
+    try {
+      const savedSession = localStorage.getItem('tf_user_session');
+      if (savedSession) {
+        const parsedSession = JSON.parse(savedSession);
+        if (
+          parsedSession?.usuario === 'bodega@trifoglio.ec' ||
+          parsedSession?.nombre?.toLowerCase().includes('carlos')
+        ) {
+          localStorage.removeItem('tf_user_session');
+          setUserSession(null);
+        } else {
+          setUserSession(parsedSession);
+        }
+      }
+
+      // Purga automática de datos de prueba previos (stickers, ingresos, movimientos)
+      const wasPurged = localStorage.getItem('tf_app_purged_clean_v10');
+      if (!wasPurged) {
+        localStorage.removeItem('tf_stock');
+        localStorage.removeItem('tf_movimientos');
+        localStorage.removeItem('tf_despachos');
+        localStorage.removeItem('tf_acciones_auditoria');
+        localStorage.setItem('tf_app_purged_clean_v10', 'true');
+        setStock({});
+        setMovimientos([]);
+        setAccionesAuditoria([]);
+      } else {
+        const savedStock = localStorage.getItem('tf_stock');
+        if (savedStock) setStock(JSON.parse(savedStock));
+
+        const savedMovs = localStorage.getItem('tf_movimientos');
+        if (savedMovs) setMovimientos(JSON.parse(savedMovs));
+
+        const savedAudit = localStorage.getItem('tf_acciones_auditoria');
+        if (savedAudit) setAccionesAuditoria(JSON.parse(savedAudit));
+      }
+    } catch {
+      // Ignorar errores de localStorage
+    }
+    return () => clearTimeout(timer);
+  }, []);
+
+  // Guardar en localStorage
+  useEffect(() => {
+    if (!isMounted) return;
+    localStorage.setItem('tf_stock', JSON.stringify(stock));
+  }, [stock, isMounted]);
+
+  useEffect(() => {
+    if (!isMounted) return;
+    localStorage.setItem('tf_movimientos', JSON.stringify(movimientos));
+    
+    // Sincronizar compatibilidad con despachos anteriores
+    const despachosFormato = movimientos
+      .filter(m => m.tipo === 'salida')
+      .map(m => ({
+        id: m.id,
+        fecha: m.fecha,
+        hora: m.hora,
+        sku: m.sku,
+        cantidad: m.cantidad,
+        destino: m.destinoONota
+      }));
+    localStorage.setItem('tf_despachos', JSON.stringify(despachosFormato));
+  }, [movimientos, isMounted]);
+
+  // Helpers de fecha y hora
+  const hoy = () => new Date().toISOString().split('T')[0];
+  const horaActual = () => new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+
+  // Helper para generar el número de lote automático según la quincena del mes (01-15 = Q1, 16-fin de mes = Q2)
+  const generarLoteQuincena = (fechaStr: string) => {
+    if (!fechaStr) return '';
+    const parts = fechaStr.split('-');
+    if (parts.length < 3) return '';
+    const year = parts[0];
+    const monthInt = parseInt(parts[1], 10);
+    const dayInt = parseInt(parts[2], 10);
+
+    if (isNaN(dayInt) || isNaN(monthInt)) return '';
+
+    const quincena = dayInt <= 15 ? 'Q1' : 'Q2';
+    const meses = ['ENE', 'FEB', 'MAR', 'ABR', 'MAY', 'JUN', 'JUL', 'AGO', 'SEP', 'OCT', 'NOV', 'DIC'];
+    const mesNombre = meses[monthInt - 1] || parts[1];
+
+    return `LOTE-${quincena}-${mesNombre}-${year}`;
+  };
+
+  // Lista combinada de SKUs (Maestros + con stock o registrados)
+  const listaSkus = useMemo(() => {
+    const set = new Set([...EMPAQUES_BASE, ...Object.keys(stock), ...movimientos.map(m => m.sku)]);
+    return Array.from(set).sort();
+  }, [stock, movimientos]);
+
+  // ── FORMULARIO: ENTRADA / INVENTARIO ─────────────────────────────────────────
+  const [entFecha, setEntFecha] = useState(hoy());
+  const [entSku, setEntSku] = useState('');
+  const [entSkuCustom, setEntSkuCustom] = useState('');
+  const [entLote, setEntLote] = useState(() => generarLoteQuincena(new Date().toISOString().split('T')[0]));
+  const [entDescripcion, setEntDescripcion] = useState('');
+  const [entModo, setEntModo] = useState<'paquetes' | 'unidades'>('unidades');
+  const [entCant, setEntCant] = useState('');
+  const [entNota, setEntNota] = useState('');
+
+  // Actualizar el número de lote quincenal automáticamente al cambiar la fecha de ingreso
+  useEffect(() => {
+    if (!entFecha) return;
+    setEntLote(prev => {
+      if (!prev || prev.startsWith('LOTE-Q1-') || prev.startsWith('LOTE-Q2-')) {
+        return generarLoteQuincena(entFecha);
+      }
+      return prev;
+    });
+  }, [entFecha]);
+
+  // Estado para el modal de resolución de duplicados (Lote / Descripción)
+  const [dupModalData, setDupModalData] = useState<{
+    sku: string;
+    lote: string;
+    descripcion: string;
+    unidadesTotales: number;
+    paquetesCalc: number;
+    entFecha: string;
+    entNota: string;
+    matchingMov?: Movimiento;
+    criterioMatch: 'lote' | 'descripcion' | 'lote_y_descripcion' | 'sku_existente';
+  } | null>(null);
+
+  const skuEntradaFinal = entSku === 'OTRO' ? entSkuCustom.trim().toUpperCase() : entSku;
+
+  const handleAgregarEntrada = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!skuEntradaFinal) {
+      alert('Por favor selecciona o ingresa un SKU');
+      return;
+    }
+    const val = parseInt(entCant, 10);
+    if (isNaN(val) || val <= 0) {
+      alert('Ingresa una cantidad válida mayor a 0');
+      return;
+    }
+
+    const unidadesPorPq = UN_PQ[skuEntradaFinal] || 50;
+    const unidadesTotales = entModo === 'paquetes' ? val * unidadesPorPq : val;
+    const paquetesCalc = entModo === 'paquetes' ? val : Math.floor(unidadesTotales / unidadesPorPq);
+
+    const loteClean = entLote.trim();
+    const descClean = entDescripcion.trim();
+
+    // Buscar si existe un movimiento previo con el mismo SKU y el mismo Lote o la misma Descripción
+    const matchingMov = movimientos.find(m => {
+      if (m.sku !== skuEntradaFinal) return false;
+      
+      const matchLote = loteClean !== '' && m.lote && m.lote.toLowerCase() === loteClean.toLowerCase();
+      const matchDesc = descClean !== '' && (
+        (m.descripcion && m.descripcion.toLowerCase() === descClean.toLowerCase()) ||
+        (m.destinoONota && m.destinoONota.toLowerCase() === descClean.toLowerCase())
+      );
+      
+      return matchLote || matchDesc;
+    });
+
+    const hasExistingStock = (stock[skuEntradaFinal] || 0) > 0;
+
+    // Si se detecta coincidencia por lote, por descripción o si el SKU ya tiene stock registrado y se especificó lote/descripción
+    if (matchingMov || (hasExistingStock && (loteClean !== '' || descClean !== ''))) {
+      let criterio: 'lote' | 'descripcion' | 'lote_y_descripcion' | 'sku_existente' = 'sku_existente';
+      if (matchingMov) {
+        const matchLote = loteClean !== '' && matchingMov.lote?.toLowerCase() === loteClean.toLowerCase();
+        const matchDesc = descClean !== '' && matchingMov.descripcion?.toLowerCase() === descClean.toLowerCase();
+        if (matchLote && matchDesc) criterio = 'lote_y_descripcion';
+        else if (matchLote) criterio = 'lote';
+        else if (matchDesc) criterio = 'descripcion';
+      }
+
+      setDupModalData({
+        sku: skuEntradaFinal,
+        lote: loteClean || matchingMov?.lote || 'LOTE-EXISTENTE',
+        descripcion: descClean || matchingMov?.descripcion || 'Ingreso de Inventario',
+        unidadesTotales,
+        paquetesCalc,
+        entFecha: entFecha || hoy(),
+        entNota: entNota.trim(),
+        matchingMov,
+        criterioMatch: criterio
+      });
+      return; // Esperar decisión del usuario en el modal
+    }
+
+    // Si no hay duplicado, procesar normalmente
+    ejecutarIngresoStock(
+      skuEntradaFinal,
+      unidadesTotales,
+      paquetesCalc,
+      loteClean || undefined,
+      descClean || undefined,
+      entFecha || hoy(),
+      entNota.trim()
+    );
+  };
+
+  const ejecutarIngresoStock = (
+    sku: string,
+    unidades: number,
+    paquetes: number,
+    lote?: string,
+    descripcion?: string,
+    fecha?: string,
+    nota?: string,
+    mensajeSuccess?: string
+  ) => {
+    const nuevoMov: Movimiento = {
+      id: Date.now(),
+      fecha: fecha || hoy(),
+      hora: horaActual(),
+      tipo: 'entrada',
+      sku,
+      lote,
+      descripcion,
+      cantidad: unidades,
+      paquetes,
+      destinoONota: nota || (lote ? `Ingreso Lote #${lote}` : 'Ingreso de Inventario')
+    };
+
+    setStock(prev => ({
+      ...prev,
+      [sku]: (prev[sku] || 0) + unidades
+    }));
+
+    setMovimientos(prev => [nuevoMov, ...prev]);
+
+    // Registrar en auditoría de acciones de usuario
+    registrarAccionAuditoria('Entrada Registrada', `SKU ${sku}: +${unidades.toLocaleString()} un (${paquetes} paq)${lote ? ` - Lote #${lote}` : ''}`, 'amber');
+
+    // Limpiar campos y fijar nuevamente el lote quincenal de la fecha de ingreso
+    setEntCant('');
+    setEntNota('');
+    setEntLote(generarLoteQuincena(entFecha || hoy()));
+    setEntDescripcion('');
+    setEntSkuCustom('');
+
+    alert(mensajeSuccess || `✅ Entrada de ${unidades} unidades (${paquetes} paq) registrada correctamente para ${sku}${lote ? ` - Lote: ${lote}` : ''}`);
+  };
+
+  const handleConfirmarSumarLote = () => {
+    if (!dupModalData) return;
+    const { sku, unidadesTotales, paquetesCalc, lote, descripcion, entFecha, entNota } = dupModalData;
+    
+    ejecutarIngresoStock(
+      sku,
+      unidadesTotales,
+      paquetesCalc,
+      lote,
+      descripcion,
+      entFecha,
+      `Sumado a lote existente #${lote}${entNota ? ` (${entNota})` : ''}`,
+      `✅ ¡Sumado al Lote Existente! Se agregaron ${unidadesTotales.toLocaleString()} unidades al lote #${lote} del SKU ${sku}.`
+    );
+    setDupModalData(null);
+  };
+
+  const handleConfirmarCrearLoteNuevo = () => {
+    if (!dupModalData) return;
+    const { sku, unidadesTotales, paquetesCalc, lote, descripcion, entFecha, entNota } = dupModalData;
+    
+    // Generar un código distintivo para el nuevo lote
+    const rndSuffix = Math.floor(Math.random() * 900 + 100).toString();
+    const nuevoLoteCode = lote ? `${lote}-NUEVO-${rndSuffix}` : `LOTE-${Date.now().toString().slice(-4)}`;
+
+    ejecutarIngresoStock(
+      sku,
+      unidadesTotales,
+      paquetesCalc,
+      nuevoLoteCode,
+      descripcion ? `${descripcion} (Nuevo Lote)` : 'Nuevo Lote Independiente',
+      entFecha,
+      `Nuevo lote registrado #${nuevoLoteCode}${entNota ? ` (${entNota})` : ''}`,
+      `✅ ¡Nuevo Lote Creado! Se registró el nuevo lote #${nuevoLoteCode} con ${unidadesTotales.toLocaleString()} unidades para el SKU ${sku}.`
+    );
+    setDupModalData(null);
+  };
+
+  // ── FORMULARIO: SALIDA / ENTREGA ─────────────────────────────────────────────
+  const [salFecha, setSalFecha] = useState(hoy());
+  const [salSku, setSalSku] = useState('');
+  const [salCant, setSalCant] = useState('');
+  const [salDestino, setSalDestino] = useState('Chaide Chaide');
+  const [salDestinoCustom, setSalDestinoCustom] = useState('');
+  const [salDoc, setSalDoc] = useState('');
+
+  const destinoFinal = salDestino === 'OTRO' ? salDestinoCustom.trim() : salDestino;
+  const stockDisponible = salSku ? (stock[salSku] || 0) : 0;
+
+  const handleRegistrarEntrega = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!salSku) {
+      alert('Selecciona un SKU a entregar');
+      return;
+    }
+    const val = parseInt(salCant, 10);
+    if (isNaN(val) || val <= 0) {
+      alert('Ingresa una cantidad válida mayor a 0');
+      return;
+    }
+    if (val > stockDisponible) {
+      alert(`⚠️ Cantidad supera el stock disponible. Disponible actualmente: ${stockDisponible} unidades`);
+      return;
+    }
+    if (!destinoFinal) {
+      alert('Ingresa un destino o cliente');
+      return;
+    }
+
+    const nuevoMov: Movimiento = {
+      id: Date.now(),
+      fecha: salFecha || hoy(),
+      hora: horaActual(),
+      tipo: 'salida',
+      sku: salSku,
+      cantidad: val,
+      destinoONota: destinoFinal,
+      documento: salDoc.trim()
+    };
+
+    const stockActualNum = stock[salSku] || 0;
+    const nuevoStockVal = Math.max(0, stockActualNum - val);
+
+    setStock(prev => ({
+      ...prev,
+      [salSku]: nuevoStockVal
+    }));
+
+    setMovimientos(prev => [nuevoMov, ...prev]);
+
+    // Registrar en auditoría de acciones de usuario
+    registrarAccionAuditoria('Despacho Generado', `SKU ${salSku}: -${val.toLocaleString()} un para ${destinoFinal}${salDoc ? ` (Doc: ${salDoc})` : ''}`, 'blue');
+
+    setUltimoDespachoBanner({
+      mov: nuevoMov,
+      stockRestante: nuevoStockVal
+    });
+
+    setSalCant('');
+    setSalDoc('');
+    setSalDestinoCustom('');
+  };
+
+  // ── ELIMINAR / REVERTIR MOVIMIENTO ───────────────────────────────────────────
+  const handleEliminarMovimiento = (mov: Movimiento) => {
+    if (!confirm(`¿Deseas revertir este movimiento de ${mov.tipo.toUpperCase()} (${mov.cantidad} unidades de ${mov.sku})?`)) {
+      return;
+    }
+
+    setStock(prev => {
+      const actual = prev[mov.sku] || 0;
+      let nuevo = actual;
+      if (mov.tipo === 'entrada') {
+        nuevo = Math.max(0, actual - mov.cantidad);
+      } else {
+        nuevo = actual + mov.cantidad;
+      }
+      return { ...prev, [mov.sku]: nuevo };
+    });
+
+    setMovimientos(prev => prev.filter(m => m.id !== mov.id));
+
+    // Registrar en auditoría de acciones de usuario
+    registrarAccionAuditoria('Reversión', `Revertido ${mov.tipo.toUpperCase()} de ${mov.cantidad.toLocaleString()} un (SKU ${mov.sku})`, 'red');
+  };
+
+  // ── FILTROS Y HISTÓRICO ─────────────────────────────────────────────────────
+  const [filtroSku, setFiltroSku] = useState('');
+  const [filtroTipo, setFiltroTipo] = useState<'todos' | 'entrada' | 'salida'>('todos');
+  const [filtroBusqueda, setFiltroBusqueda] = useState('');
+  const [filtroFechaDesde, setFiltroFechaDesde] = useState('');
+  const [filtroFechaHasta, setFiltroFechaHasta] = useState('');
+
+  const movimientosFiltrados = useMemo(() => {
+    return movimientos.filter(m => {
+      if (filtroSku && m.sku !== filtroSku) return false;
+      if (filtroTipo !== 'todos' && m.tipo !== filtroTipo) return false;
+      if (filtroFechaDesde && m.fecha < filtroFechaDesde) return false;
+      if (filtroFechaHasta && m.fecha > filtroFechaHasta) return false;
+      if (filtroBusqueda) {
+        const q = filtroBusqueda.toLowerCase();
+        const coincideSku = m.sku.toLowerCase().includes(q);
+        const coincideDest = m.destinoONota.toLowerCase().includes(q);
+        const coincideDoc = (m.documento || '').toLowerCase().includes(q);
+        if (!coincideSku && !coincideDest && !coincideDoc) return false;
+      }
+      return true;
+    });
+  }, [movimientos, filtroSku, filtroTipo, filtroFechaDesde, filtroFechaHasta, filtroBusqueda]);
+
+  // ── CÁLCULOS KPI & REPORTES ──────────────────────────────────────────────────
+  const totalStockUnidades = useMemo(() => {
+    return Object.values(stock).reduce((acc, val) => acc + (val > 0 ? val : 0), 0);
+  }, [stock]);
+
+  const totalDespachosHoy = useMemo(() => {
+    const today = hoy();
+    return movimientos
+      .filter(m => m.tipo === 'salida' && m.fecha === today)
+      .reduce((acc, m) => acc + m.cantidad, 0);
+  }, [movimientos]);
+
+  const totalEntradasHoy = useMemo(() => {
+    const today = hoy();
+    return movimientos
+      .filter(m => m.tipo === 'entrada' && m.fecha === today)
+      .reduce((acc, m) => acc + m.cantidad, 0);
+  }, [movimientos]);
+
+  const skusCriticos = useMemo(() => {
+    return listaSkus.filter(s => (stock[s] || 0) < 50);
+  }, [stock, listaSkus]);
+
+  // Datos para gráficos de recharts
+  const datosStockChart = useMemo(() => {
+    return Object.entries(stock)
+      .filter(([, cant]) => cant > 0)
+      .map(([sku, cant]) => ({
+        sku,
+        cantidad: cant,
+        paquetes: Math.floor(cant / (UN_PQ[sku] || 50))
+      }))
+      .sort((a, b) => b.cantidad - a.cantidad)
+      .slice(0, 10);
+  }, [stock]);
+
+  const datosEntregasPorSku = useMemo(() => {
+    const map: Record<string, number> = {};
+    movimientos
+      .filter(m => m.tipo === 'salida')
+      .forEach(m => {
+        map[m.sku] = (map[m.sku] || 0) + m.cantidad;
+      });
+    return Object.entries(map)
+      .map(([sku, cant]) => ({ sku, cantidad: cant }))
+      .sort((a, b) => b.cantidad - a.cantidad)
+      .slice(0, 8);
+  }, [movimientos]);
+
+  const datosTendenciaFechas = useMemo(() => {
+    const map: Record<string, { fecha: string; entregas: number; entradas: number }> = {};
+    const ultimos14Dias = Array.from({ length: 14 }).map((_, i) => {
+      const d = new Date();
+      d.setDate(d.getDate() - (13 - i));
+      return d.toISOString().split('T')[0];
+    });
+
+    ultimos14Dias.forEach(f => {
+      map[f] = { fecha: f.slice(5), entregas: 0, entradas: 0 };
+    });
+
+    movimientos.forEach(m => {
+      if (map[m.fecha]) {
+        if (m.tipo === 'salida') map[m.fecha].entregas += m.cantidad;
+        else map[m.fecha].entradas += m.cantidad;
+      }
+    });
+
+    return Object.values(map);
+  }, [movimientos]);
+
+  // ── CÁLCULOS PARA EFICIENCIA DE DESPACHO ────────────────────────────────────
+  const datosEficienciaDespacho = useMemo(() => {
+    const entradasMap: Record<string, Movimiento[]> = {};
+    const salidasMap: Record<string, Movimiento[]> = {};
+
+    movimientos.forEach(m => {
+      if (m.tipo === 'entrada') {
+        if (!entradasMap[m.sku]) entradasMap[m.sku] = [];
+        entradasMap[m.sku].push(m);
+      } else if (m.tipo === 'salida') {
+        if (!salidasMap[m.sku]) salidasMap[m.sku] = [];
+        salidasMap[m.sku].push(m);
+      }
+    });
+
+    const skusConMovs = Array.from(new Set([...Object.keys(entradasMap), ...Object.keys(salidasMap)]));
+
+    const detallesLotes: Array<{
+      id: number | string;
+      sku: string;
+      lote: string;
+      descripcion?: string;
+      fechaEntrada: string;
+      fechaSalida: string;
+      diasTranscurridos: number;
+      horasTranscurridas: number;
+      cantidadDespachada: number;
+      estadoEficiencia: 'Excelente' | 'Aceptable' | 'Lento';
+    }> = [];
+
+    const skuStatsMap: Record<string, {
+      sku: string;
+      totalDespachado: number;
+      sumDias: number;
+      conteoOperaciones: number;
+      diasMaximo: number;
+      diasMinimo: number;
+    }> = {};
+
+    skusConMovs.forEach(sku => {
+      const entradasSKU = [...(entradasMap[sku] || [])].sort((a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime());
+      const salidasSKU = [...(salidasMap[sku] || [])].sort((a, b) => new Date(a.fecha).getTime() - new Date(b.fecha).getTime());
+
+      if (salidasSKU.length > 0) {
+        salidasSKU.forEach(salida => {
+          let matchingEntrada = salida.lote
+            ? entradasSKU.find(e => e.lote && e.lote.toLowerCase() === salida.lote?.toLowerCase())
+            : undefined;
+
+          if (!matchingEntrada) {
+            matchingEntrada = entradasSKU.filter(e => new Date(e.fecha).getTime() <= new Date(salida.fecha).getTime()).pop()
+              || entradasSKU[0];
+          }
+
+          if (matchingEntrada) {
+            const dateEntrada = new Date(matchingEntrada.fecha);
+            const dateSalida = new Date(salida.fecha);
+            
+            let diffMs = dateSalida.getTime() - dateEntrada.getTime();
+            if (diffMs < 0) diffMs = 0;
+            
+            const diasRaw = Math.max(0.2, Math.round((diffMs / (1000 * 3600 * 24)) * 10) / 10);
+            const horasRaw = Math.round(diasRaw * 24);
+
+            let estadoEficiencia: 'Excelente' | 'Aceptable' | 'Lento' = 'Excelente';
+            if (diasRaw > 7) estadoEficiencia = 'Lento';
+            else if (diasRaw > 3) estadoEficiencia = 'Aceptable';
+
+            detallesLotes.push({
+              id: `${salida.id}-${matchingEntrada.id}`,
+              sku,
+              lote: salida.lote || matchingEntrada.lote || 'LOTE-STD',
+              descripcion: salida.descripcion || matchingEntrada.descripcion || salida.destinoONota,
+              fechaEntrada: matchingEntrada.fecha,
+              fechaSalida: salida.fecha,
+              diasTranscurridos: diasRaw,
+              horasTranscurridas: horasRaw,
+              cantidadDespachada: salida.cantidad,
+              estadoEficiencia
+            });
+
+            if (!skuStatsMap[sku]) {
+              skuStatsMap[sku] = {
+                sku,
+                totalDespachado: 0,
+                sumDias: 0,
+                conteoOperaciones: 0,
+                diasMaximo: diasRaw,
+                diasMinimo: diasRaw
+              };
+            }
+
+            skuStatsMap[sku].totalDespachado += salida.cantidad;
+            skuStatsMap[sku].sumDias += diasRaw;
+            skuStatsMap[sku].conteoOperaciones += 1;
+            skuStatsMap[sku].diasMaximo = Math.max(skuStatsMap[sku].diasMaximo, diasRaw);
+            skuStatsMap[sku].diasMinimo = Math.min(skuStatsMap[sku].diasMinimo, diasRaw);
+          }
+        });
+      }
+    });
+
+    // Cálculos basados exclusivamente en los movimientos reales registrados
+    const chartData = Object.values(skuStatsMap).map(item => {
+      const diasPromedio = Math.round((item.sumDias / item.conteoOperaciones) * 10) / 10;
+      return {
+        sku: item.sku,
+        diasPromedio,
+        horasPromedio: Math.round(diasPromedio * 24),
+        diasMaximo: item.diasMaximo,
+        metaDias: 3.0, // Meta estándar recomendada: <= 3 días
+        totalDespachado: item.totalDespachado,
+        conteo: item.conteoOperaciones
+      };
+    }).sort((a, b) => a.diasPromedio - b.diasPromedio);
+
+    const totalDiasSum = chartData.reduce((acc, c) => acc + c.diasPromedio, 0);
+    const promedioGlobalDias = chartData.length > 0 ? Math.round((totalDiasSum / chartData.length) * 10) / 10 : 0;
+    const masRapido = chartData.length > 0 ? chartData[0] : null;
+    const masLento = chartData.length > 0 ? chartData[chartData.length - 1] : null;
+    const dentroDeMeta = chartData.filter(c => c.diasPromedio <= 3.0).length;
+    const pctEficiencia = chartData.length > 0 ? Math.round((dentroDeMeta / chartData.length) * 100) : 0;
+
+    return {
+      chartData,
+      detallesLotes,
+      promedioGlobalDias,
+      promedioGlobalHoras: Math.round(promedioGlobalDias * 24),
+      masRapido,
+      masLento,
+      pctEficiencia,
+      totalAnalizados: detallesLotes.length
+    };
+  }, [movimientos]);
+
+  // ── EXPORTACIÓN DE RESUMEN COMPLETO DEL PANEL DE CONTROL EN PDF ───────────────
+  const descargarResumenPDF = () => {
+    const doc = new jsPDF({
+      orientation: 'portrait',
+      unit: 'mm',
+      format: 'a4'
+    });
+
+    const pageWidth = doc.internal.pageSize.getWidth(); // 210
+    const pageHeight = doc.internal.pageSize.getHeight(); // 297
+    const margin = 14;
+    const contentWidth = pageWidth - margin * 2; // 182
+
+    // Palette de colores corporativos
+    const primaryDark = [15, 23, 42];    // #0f172a
+    const accentBlue = [37, 99, 235];    // #2563eb
+    const accentEmerald = [5, 150, 105]; // #059669
+    const accentAmber = [217, 119, 6];   // #d97706
+    const accentPurple = [147, 51, 234]; // #9333ea
+    const lightBg = [248, 250, 252];     // #f8fafc
+    const textDark = [30, 41, 59];       // #1e293b
+    const textMuted = [100, 116, 139];   // #64748b
+
+    // ENCABEZADO CORPORATIVO DEL REPORTE
+    doc.setFillColor(primaryDark[0], primaryDark[1], primaryDark[2]);
+    doc.rect(0, 0, pageWidth, 28, 'F');
+
+    // Línea decorativa inferior
+    doc.setFillColor(accentBlue[0], accentBlue[1], accentBlue[2]);
+    doc.rect(0, 28, pageWidth, 2, 'F');
+
+    // Texto del encabezado
+    doc.setTextColor(255, 255, 255);
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(14);
+    doc.text('RESUMEN EJECUTIVO - PANEL DE CONTROL WMS', margin, 12);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    doc.setTextColor(191, 219, 254);
+    doc.text('Sistema de Control de Inventario, Bodega & Eficiencia de Despacho', margin, 18);
+    doc.text(`Emisión: ${hoy()}  |  Hora: ${horaActual()}`, pageWidth - margin, 18, { align: 'right' });
+
+    let y = 36;
+
+    // BANNER INFO DE SESIÓN Y OPERADOR
+    doc.setFillColor(lightBg[0], lightBg[1], lightBg[2]);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(margin, y, contentWidth, 14, 2, 2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(textDark[0], textDark[1], textDark[2]);
+    doc.text('Operador / Usuario:', margin + 4, y + 5.5);
+    doc.setFont('helvetica', 'normal');
+    doc.text(`${userSession?.nombre || 'Usuario'} (@${userSession?.usuario || 'admin'})`, margin + 36, y + 5.5);
+
+    doc.setFont('helvetica', 'bold');
+    doc.text('Rol / Cargo:', margin + 105, y + 5.5);
+    doc.setFont('helvetica', 'normal');
+    doc.text(`${userSession?.rol || 'Administrador de Bodega'}`, margin + 124, y + 5.5);
+
+    doc.setFont('helvetica', 'bold');
+    doc.text('Estado de Bodega:', margin + 4, y + 10.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(accentEmerald[0], accentEmerald[1], accentEmerald[2]);
+    doc.text('● Operación Normal / Sincronizado', margin + 36, y + 10.5);
+
+    y += 19;
+
+    // 1. INDICADORES CLAVE DE DESEMPEÑO (KPIS)
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(primaryDark[0], primaryDark[1], primaryDark[2]);
+    doc.text('1. Indicadores Clave de Desempeño (KPIs)', margin, y);
+    y += 4;
+
+    const kpiWidth = (contentWidth - 9) / 4;
+    const kpiHeight = 18;
+
+    const kpiList = [
+      {
+        label: 'STOCK TOTAL',
+        val: `${totalStockUnidades.toLocaleString()} un`,
+        sub: 'Unidades empacadas',
+        color: accentEmerald
+      },
+      {
+        label: 'DESPACHOS HOY',
+        val: `${totalDespachosHoy.toLocaleString()} un`,
+        sub: 'Entregados hoy',
+        color: accentBlue
+      },
+      {
+        label: 'ENTRADAS HOY',
+        val: `${totalEntradasHoy.toLocaleString()} un`,
+        sub: 'Ingresados hoy',
+        color: accentAmber
+      },
+      {
+        label: 'SKUS TOTALES',
+        val: `${listaSkus.length} SKUs`,
+        sub: `${skusCriticos.length} bajo stock (<50)`,
+        color: accentPurple
+      }
+    ];
+
+    kpiList.forEach((kpi, idx) => {
+      const kX = margin + idx * (kpiWidth + 3);
+      doc.setFillColor(248, 250, 252);
+      doc.setDrawColor(226, 232, 240);
+      doc.roundedRect(kX, y, kpiWidth, kpiHeight, 2, 2, 'FD');
+
+      doc.setFillColor(kpi.color[0], kpi.color[1], kpi.color[2]);
+      doc.rect(kX, y, kpiWidth, 1.5, 'F');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.5);
+      doc.setTextColor(textMuted[0], textMuted[1], textMuted[2]);
+      doc.text(kpi.label, kX + 3, y + 5);
+
+      doc.setFontSize(10.5);
+      doc.setTextColor(kpi.color[0], kpi.color[1], kpi.color[2]);
+      doc.text(kpi.val, kX + 3, y + 11);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(6.5);
+      doc.setTextColor(textMuted[0], textMuted[1], textMuted[2]);
+      doc.text(kpi.sub, kX + 3, y + 15);
+    });
+
+    y += kpiHeight + 5;
+
+    // Alerta de stock crítico si existe
+    if (skusCriticos.length > 0) {
+      doc.setFillColor(254, 243, 199);
+      doc.setDrawColor(251, 191, 36);
+      doc.roundedRect(margin, y, contentWidth, 7.5, 1.5, 1.5, 'FD');
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.5);
+      doc.setTextColor(180, 83, 9);
+      doc.text(`⚠️ ALERTA - SKUs CON BAJO STOCK (<50 un): ${skusCriticos.join(', ')}`, margin + 3, y + 5);
+      y += 10.5;
+    }
+
+    // 2. MÉTRICAS DE ROTACIÓN Y EFICIENCIA
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(primaryDark[0], primaryDark[1], primaryDark[2]);
+    doc.text('2. Métricas de Rotación y Eficiencia de Bodega', margin, y);
+    y += 4;
+
+    doc.setFillColor(241, 245, 249);
+    doc.setDrawColor(203, 213, 225);
+    doc.roundedRect(margin, y, contentWidth, 13, 2, 2, 'FD');
+
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8);
+    doc.setTextColor(textDark[0], textDark[1], textDark[2]);
+    doc.text('Tiempo Promedio de Despacho:', margin + 4, y + 5);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(accentAmber[0], accentAmber[1], accentAmber[2]);
+    doc.text(`${datosEficienciaDespacho.promedioGlobalDias} días (${datosEficienciaDespacho.promedioGlobalHoras} hrs en bodega)`, margin + 48, y + 5);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(textDark[0], textDark[1], textDark[2]);
+    doc.text('Cumplimiento Meta (≤3 días):', margin + 110, y + 5);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(accentBlue[0], accentBlue[1], accentBlue[2]);
+    doc.text(`${datosEficienciaDespacho.pctEficiencia}% de despachos`, margin + 150, y + 5);
+
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(textDark[0], textDark[1], textDark[2]);
+    doc.text('SKU con Mayor Agilidad:', margin + 4, y + 9.5);
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(accentEmerald[0], accentEmerald[1], accentEmerald[2]);
+    doc.text(`${datosEficienciaDespacho.masRapido?.sku || 'N/A'} (${datosEficienciaDespacho.masRapido?.diasPromedio || 0} días promedio)`, margin + 48, y + 9.5);
+
+    y += 18;
+
+    // 3. TABLA DE INVENTARIO ACTUAL
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(primaryDark[0], primaryDark[1], primaryDark[2]);
+    doc.text('3. Estado del Inventario por SKU', margin, y);
+    y += 2;
+
+    const filasInventario = listaSkus.map(sku => {
+      const cant = stock[sku] || 0;
+      const unPq = UN_PQ[sku] || 50;
+      const paq = Math.floor(cant / unPq);
+      const resto = cant % unPq;
+      const est = cant === 0 ? 'Agotado' : cant < 50 ? 'Bajo Stock' : 'Disponible';
+      const paqStr = `${paq} paq${resto > 0 ? ` (+${resto} un)` : ''}`;
+      return [sku, `${unPq} un/pq`, paqStr, `${cant.toLocaleString()} un`, est];
+    });
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: margin, right: margin },
+      head: [['SKU / Empaque', 'Empaque Base', 'Paquetes Completos', 'Stock Unidades', 'Estado']],
+      body: filasInventario,
+      theme: 'grid',
+      headStyles: {
+        fillColor: [15, 23, 42],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        fontSize: 7.5,
+        halign: 'left'
+      },
+      bodyStyles: {
+        fontSize: 7.5,
+        textColor: [30, 41, 59]
+      },
+      columnStyles: {
+        0: { fontStyle: 'bold', cellWidth: 40 },
+        1: { halign: 'center', cellWidth: 32 },
+        2: { halign: 'right', cellWidth: 42 },
+        3: { halign: 'right', fontStyle: 'bold', textColor: [5, 150, 105], cellWidth: 38 },
+        4: { halign: 'center', cellWidth: 30 }
+      },
+      didParseCell: (data) => {
+        if (data.section === 'body' && data.column.index === 4) {
+          if (data.cell.raw === 'Agotado') {
+            data.cell.styles.textColor = [220, 38, 38];
+            data.cell.styles.fontStyle = 'bold';
+          } else if (data.cell.raw === 'Bajo Stock') {
+            data.cell.styles.textColor = [217, 119, 6];
+            data.cell.styles.fontStyle = 'bold';
+          } else {
+            data.cell.styles.textColor = [5, 150, 105];
+            data.cell.styles.fontStyle = 'bold';
+          }
+        }
+      }
+    });
+
+    y = (doc as any).lastAutoTable.finalY + 7;
+
+    if (y > pageHeight - 45) {
+      doc.addPage();
+      y = 18;
+    }
+
+    // 4. HISTÓRICO DE MOVIMIENTOS
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(primaryDark[0], primaryDark[1], primaryDark[2]);
+    doc.text('4. Histórico de Movimientos de los Últimos 14 Días', margin, y);
+    y += 2;
+
+    const filasTendencia = datosTendenciaFechas.slice(-14).map(d => {
+      const balance = d.entradas - d.entregas;
+      const balStr = balance > 0 ? `+${balance.toLocaleString()}` : `${balance.toLocaleString()}`;
+      return [d.fecha, `${d.entradas.toLocaleString()} un`, `${d.entregas.toLocaleString()} un`, `${balStr} un`];
+    });
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: margin, right: margin },
+      head: [['Fecha', 'Entradas Registradas', 'Despachos Entregados', 'Balance Neto Diario']],
+      body: filasTendencia,
+      theme: 'striped',
+      headStyles: {
+        fillColor: [30, 41, 59],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        fontSize: 7.5
+      },
+      bodyStyles: {
+        fontSize: 7.5,
+        textColor: [30, 41, 59]
+      },
+      columnStyles: {
+        0: { fontStyle: 'bold', halign: 'center' },
+        1: { halign: 'right', textColor: [217, 119, 6] },
+        2: { halign: 'right', textColor: [37, 99, 235] },
+        3: { halign: 'right', fontStyle: 'bold' }
+      }
+    });
+
+    y = (doc as any).lastAutoTable.finalY + 7;
+
+    if (y > pageHeight - 45) {
+      doc.addPage();
+      y = 18;
+    }
+
+    // 5. AUDITORÍA DE ACTIVIDAD DE LA SESIÓN
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(10.5);
+    doc.setTextColor(primaryDark[0], primaryDark[1], primaryDark[2]);
+    doc.text('5. Auditoría de Operaciones Recientes en Sesión', margin, y);
+    y += 2;
+
+    const filasAuditoria = ultimasAccionesUsuario.map((act, idx) => [
+      `#${idx + 1}`,
+      `${act.fecha} (${act.hora})`,
+      act.tipoAccion,
+      act.detalle
+    ]);
+
+    if (filasAuditoria.length === 0) {
+      filasAuditoria.push(['-', hoy(), 'Sin actividad', 'No se registran operaciones previas en la sesión actual']);
+    }
+
+    autoTable(doc, {
+      startY: y,
+      margin: { left: margin, right: margin },
+      head: [['N°', 'Fecha / Hora', 'Tipo de Acción', 'Detalle de la Operación']],
+      body: filasAuditoria,
+      theme: 'grid',
+      headStyles: {
+        fillColor: [51, 65, 85],
+        textColor: [255, 255, 255],
+        fontStyle: 'bold',
+        fontSize: 7.5
+      },
+      bodyStyles: {
+        fontSize: 7.5,
+        textColor: [30, 41, 59]
+      },
+      columnStyles: {
+        0: { halign: 'center', cellWidth: 12 },
+        1: { halign: 'center', cellWidth: 35 },
+        2: { fontStyle: 'bold', cellWidth: 38 },
+        3: { cellWidth: 97 }
+      }
+    });
+
+    // PIE DE PÁGINA PARA TODAS LAS PÁGINAS DEL PDF
+    const totalPages = doc.getNumberOfPages();
+    for (let i = 1; i <= totalPages; i++) {
+      doc.setPage(i);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7);
+      doc.setTextColor(100, 116, 139);
+
+      doc.setDrawColor(226, 232, 240);
+      doc.line(margin, pageHeight - 10, pageWidth - margin, pageHeight - 10);
+
+      doc.text('Sistema WMS de Control de Inventario y Bodega - Informe Oficial Confidencial', margin, pageHeight - 5);
+      doc.text(`Página ${i} de ${totalPages}`, pageWidth - margin, pageHeight - 5, { align: 'right' });
+    }
+
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 16);
+    doc.save(`Resumen_Ejecutivo_Inventario_${timestamp}.pdf`);
+
+    registrarAccionAuditoria(
+      'Reporte Exportado',
+      `Descargado Resumen Ejecutivo PDF del Panel de Control`,
+      'cyan'
+    );
+  };
+
+  // ── EXPORTACIÓN ─────────────────────────────────────────────────────────────
+  const exportarCSV = () => {
+    let csv = "Reporte de Inventario y Movimientos - Trifoglio EC\n";
+    csv += `Fecha de Generacion: ${new Date().toLocaleDateString()}\n\n`;
+
+    csv += "RESUMEN DE STOCK ACTUAL\n";
+    csv += "SKU,Stock Unidades,Paquetes,Unidades por Paquete\n";
+    Object.entries(stock).forEach(([sku, cant]) => {
+      const unPq = UN_PQ[sku] || 50;
+      const paq = Math.floor(cant / unPq);
+      csv += `${sku},${cant},${paq},${unPq}\n`;
+    });
+
+    csv += "\nHISTORIAL DE MOVIMIENTOS\n";
+    csv += "Fecha,Hora,Tipo,SKU,Cantidad Unidades,Destino/Nota,Documento\n";
+    movimientosFiltrados.forEach(m => {
+      csv += `${m.fecha},${m.hora},${m.tipo.toUpperCase()},${m.sku},${m.cantidad},"${m.destinoONota}","${m.documento || ''}"\n`;
+    });
+
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `inventario_entregas_trifoglio_${hoy()}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const exportarPDF = () => {
+    const doc = new jsPDF();
+    doc.setFontSize(16);
+    doc.text("Trifoglio EC - Reporte de Inventario y Entregas", 14, 15);
+    doc.setFontSize(10);
+    doc.text(`Fecha de emisión: ${new Date().toLocaleDateString()} ${horaActual()}`, 14, 22);
+
+    doc.setFontSize(12);
+    doc.text("Resumen General de Stock", 14, 32);
+
+    const stockBody = Object.entries(stock)
+      .filter(([, cant]) => cant > 0)
+      .map(([sku, cant]) => {
+        const unPq = UN_PQ[sku] || 50;
+        const pq = Math.floor(cant / unPq);
+        const res = cant % unPq;
+        return [sku, `${cant} un`, `${pq} paq (${res} un s)`];
+      });
+
+    autoTable(doc, {
+      startY: 36,
+      head: [['SKU / Empaque', 'Stock Total', 'Detalle Paquetes']],
+      body: stockBody.length > 0 ? stockBody : [['Sin stock', '0', '-']],
+    });
+
+    const finalY = (doc as any).lastAutoTable?.finalY || 100;
+    doc.setFontSize(12);
+    doc.text("Movimientos / Entregas Recientes", 14, finalY + 12);
+
+    const movsBody = movimientosFiltrados.slice(0, 40).map(m => [
+      m.fecha,
+      m.tipo.toUpperCase(),
+      m.sku,
+      `${m.cantidad} un`,
+      m.destinoONota
+    ]);
+
+    autoTable(doc, {
+      startY: finalY + 16,
+      head: [['Fecha', 'Tipo', 'SKU', 'Cantidad', 'Destino / Nota']],
+      body: movsBody.length > 0 ? movsBody : [['-', '-', '-', '-', '-']],
+    });
+
+    registrarAccionAuditoria('Reporte Exportado', `Reporte General de Inventario PDF`, 'cyan');
+
+    doc.save(`reporte_inventario_trifoglio_${hoy()}.pdf`);
+  };
+
+  // ── EXPORTACIÓN DE REPORTE DE EFICIENCIA DE DESPACHO EN PDF ───────────────
+  const exportarReporteEficienciaPDF = () => {
+    const doc = new jsPDF({
+      orientation: 'portrait',
+      unit: 'mm',
+      format: 'a4'
+    });
+
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const todayStr = new Date().toLocaleDateString('es-EC', { year: 'numeric', month: 'long', day: 'numeric' });
+    const timeStr = horaActual();
+
+    // ── BANNER CABECERA Y TÍTULO DE REPORTE ──
+    doc.setFillColor(15, 23, 42); // slate-900
+    doc.rect(0, 0, pageWidth, 28, 'F');
+
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(13);
+    doc.setTextColor(255, 255, 255);
+    doc.text("TRIFOGLIO EC — REPORTE DE EFICIENCIA DE DESPACHO", 14, 11);
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.5);
+    doc.setTextColor(203, 213, 225); // slate-300
+    doc.text("Análisis de Permanencia en Bodega, Indicadores KPI y Tiempos por Lote", 14, 17);
+
+    doc.setFontSize(7.5);
+    doc.setTextColor(148, 163, 184); // slate-400
+    doc.text(`Fecha de Emisión: ${todayStr} a las ${timeStr} | Operador: ${userSession?.nombre || 'Usuario Registrado'} (${userSession?.rol || 'Sistema'})`, 14, 23);
+
+    let currentY = 35;
+
+    // ── SECCIÓN 1: INDICADORES KPI DE EFICIENCIA ──
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text("1. Resumen Ejecutivo de Indicadores Logísticos (KPIs)", 14, currentY);
+    currentY += 4;
+
+    const cardW = (pageWidth - 28 - 9) / 4; // ~42mm por tarjeta
+    const cardH = 20;
+
+    const kpiData = [
+      {
+        title: "PROMEDIO GLOBAL",
+        val: `${datosEficienciaDespacho.promedioGlobalDias} Días`,
+        sub: `~${datosEficienciaDespacho.promedioGlobalHoras} hrs en bodega`,
+        color: [217, 119, 6]
+      },
+      {
+        title: "DESPACHO MÁS RÁPIDO",
+        val: datosEficienciaDespacho.masRapido ? `${datosEficienciaDespacho.masRapido.sku}` : 'N/A',
+        sub: datosEficienciaDespacho.masRapido ? `🚀 ${datosEficienciaDespacho.masRapido.diasPromedio} días` : 'Sin datos',
+        color: [16, 185, 129]
+      },
+      {
+        title: "MAYOR PERMANENCIA",
+        val: datosEficienciaDespacho.masLento ? `${datosEficienciaDespacho.masLento.sku}` : 'N/A',
+        sub: datosEficienciaDespacho.masLento ? `⏳ ${datosEficienciaDespacho.masLento.diasPromedio} días` : 'Sin datos',
+        color: [239, 68, 68]
+      },
+      {
+        title: "CUMPLIMIENTO META",
+        val: `${datosEficienciaDespacho.pctEficiencia}%`,
+        sub: `${datosEficienciaDespacho.totalAnalizados} operaciones`,
+        color: [59, 130, 246]
+      }
+    ];
+
+    kpiData.forEach((k, idx) => {
+      const x = 14 + idx * (cardW + 3);
+      doc.setFillColor(248, 250, 252);
+      doc.setDrawColor(226, 232, 240);
+      doc.rect(x, currentY, cardW, cardH, 'FD');
+
+      doc.setFillColor(k.color[0], k.color[1], k.color[2]);
+      doc.rect(x, currentY, cardW, 1.5, 'F');
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(6.5);
+      doc.setTextColor(100, 116, 139);
+      doc.text(k.title, x + 2.5, currentY + 5.5);
+
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9);
+      doc.setTextColor(15, 23, 42);
+      doc.text(k.val, x + 2.5, currentY + 11.5);
+
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(6.5);
+      doc.setTextColor(71, 85, 105);
+      doc.text(k.sub, x + 2.5, currentY + 16.5);
+    });
+
+    currentY += cardH + 8;
+
+    // ── SECCIÓN 2: GRÁFICO / TABLA COMPARATIVA POR SKU ──
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text("2. Comparativo de Tiempos Promedio por SKU vs. Meta Estándar (3.0 Días) y Máximo", 14, currentY);
+    currentY += 4;
+
+    const chartTableBody = datosEficienciaDespacho.chartData.map(item => {
+      let evalText = '🚀 Alta Eficiencia (<=3d)';
+      if (item.diasPromedio > 7) evalText = '⏳ Permanencia Lenta (>7d)';
+      else if (item.diasPromedio > 3) evalText = '⚖️ Rotación Moderada';
+
+      return [
+        item.sku,
+        `${item.diasPromedio} días (~${item.horasPromedio}h)`,
+        `3.0 días`,
+        `${item.diasMaximo} días`,
+        `${item.totalDespachado.toLocaleString()} un`,
+        evalText
+      ];
+    });
+
+    autoTable(doc, {
+      startY: currentY,
+      head: [['SKU / Empaque', 'Tiempo Promedio Real', 'Meta Recomendada', 'Permanencia Máxima', 'Total Despachado', 'Evaluación Rotación']],
+      body: chartTableBody.length > 0 ? chartTableBody : [['Sin datos', '-', '-', '-', '-', '-']],
+      theme: 'grid',
+      headStyles: {
+        fillColor: [30, 41, 59],
+        textColor: [255, 255, 255],
+        fontSize: 7.5,
+        fontStyle: 'bold',
+        halign: 'left'
+      },
+      bodyStyles: {
+        fontSize: 7,
+        textColor: [30, 41, 59]
+      },
+      columnStyles: {
+        0: { fontStyle: 'bold', cellWidth: 32 },
+        1: { halign: 'center', cellWidth: 34 },
+        2: { halign: 'center', cellWidth: 28 },
+        3: { halign: 'center', cellWidth: 28 },
+        4: { halign: 'right', cellWidth: 28 },
+        5: { halign: 'center', cellWidth: 32 }
+      },
+      didParseCell: (data) => {
+        if (data.section === 'body' && data.column.index === 5) {
+          const val = String(data.cell.raw);
+          if (val.includes('Alta Eficiencia')) {
+            data.cell.styles.textColor = [16, 185, 129];
+            data.cell.styles.fontStyle = 'bold';
+          } else if (val.includes('Permanencia Lenta')) {
+            data.cell.styles.textColor = [225, 29, 72];
+            data.cell.styles.fontStyle = 'bold';
+          } else if (val.includes('Rotación Moderada')) {
+            data.cell.styles.textColor = [217, 119, 6];
+            data.cell.styles.fontStyle = 'bold';
+          }
+        }
+      }
+    });
+
+    currentY = (doc as any).lastAutoTable?.finalY + 8 || currentY + 45;
+
+    if (currentY > 220) {
+      doc.addPage();
+      currentY = 20;
+    }
+
+    // ── SECCIÓN 3: TABLA DETALLADA DE TIEMPOS POR LOTE ──
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text("3. Detalle de Tiempos por Lote y Operación de Despacho (Entrada -> Salida)", 14, currentY);
+    currentY += 4;
+
+    const lotesFiltrados = datosEficienciaDespacho.detallesLotes.filter(d => {
+      if (!filtroEficienciaSku) return true;
+      const q = filtroEficienciaSku.toLowerCase();
+      return (
+        d.sku.toLowerCase().includes(q) ||
+        d.lote.toLowerCase().includes(q) ||
+        (d.descripcion && d.descripcion.toLowerCase().includes(q))
+      );
+    });
+
+    const lotesTableBody = lotesFiltrados.map(d => [
+      d.sku,
+      `#${d.lote}`,
+      d.fechaEntrada,
+      d.fechaSalida,
+      `${d.diasTranscurridos}d (~${d.horasTranscurridas}h)`,
+      `${d.cantidadDespachada.toLocaleString()} un`,
+      d.estadoEficiencia === 'Excelente' ? '🚀 Excelente (<=3d)' : d.estadoEficiencia === 'Aceptable' ? '⚖️ Moderada' : '⏳ Lenta (>7d)'
+    ]);
+
+    autoTable(doc, {
+      startY: currentY,
+      head: [['SKU / Empaque', 'Número Lote', 'Fecha Entrada', 'Fecha Despacho', 'Tiempo Transcurrido', 'Cantidad Despachada', 'Evaluación Rotación']],
+      body: lotesTableBody.length > 0 ? lotesTableBody : [['Sin registros', '-', '-', '-', '-', '-', '-']],
+      theme: 'striped',
+      headStyles: {
+        fillColor: [15, 23, 42],
+        textColor: [255, 255, 255],
+        fontSize: 7.5,
+        fontStyle: 'bold'
+      },
+      bodyStyles: {
+        fontSize: 7,
+        textColor: [30, 41, 59]
+      },
+      columnStyles: {
+        0: { fontStyle: 'bold', cellWidth: 30 },
+        1: { fontStyle: 'bold', textColor: [217, 119, 6], cellWidth: 26 },
+        2: { cellWidth: 24 },
+        3: { cellWidth: 24 },
+        4: { halign: 'right', fontStyle: 'bold', cellWidth: 28 },
+        5: { halign: 'right', fontStyle: 'bold', textColor: [37, 99, 235], cellWidth: 24 },
+        6: { halign: 'center', cellWidth: 26 }
+      },
+      didParseCell: (data) => {
+        if (data.section === 'body' && data.column.index === 6) {
+          const val = String(data.cell.raw);
+          if (val.includes('Excelente')) {
+            data.cell.styles.textColor = [16, 185, 129];
+            data.cell.styles.fontStyle = 'bold';
+          } else if (val.includes('Lenta')) {
+            data.cell.styles.textColor = [225, 29, 72];
+            data.cell.styles.fontStyle = 'bold';
+          } else if (val.includes('Moderada')) {
+            data.cell.styles.textColor = [217, 119, 6];
+            data.cell.styles.fontStyle = 'bold';
+          }
+        }
+      }
+    });
+
+    // Pie de página
+    const totalPages = (doc.internal as any).getNumberOfPages();
+    for (let i = 1; i <= totalPages; i++) {
+      doc.setPage(i);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.5);
+      doc.setTextColor(148, 163, 184);
+      doc.text(
+        `Trifoglio EC — Reporte Oficial de Eficiencia Logística | Página ${i} de ${totalPages}`,
+        14,
+        doc.internal.pageSize.getHeight() - 8
+      );
+    }
+
+    registrarAccionAuditoria('Reporte Exportado', `Reporte de Eficiencia de Despacho PDF`, 'cyan');
+
+    doc.save(`reporte_eficiencia_despacho_trifoglio_${hoy()}.pdf`);
+  };
+
+  // ── PANTALLA DE CARGA INICIAL Y LOGIN / REGISTRO SI NO HAY SESIÓN ACTIVA ──
+  if (!isMounted) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 font-sans flex items-center justify-center p-4">
+        <div className="flex flex-col items-center gap-3">
+          <div className="w-10 h-10 border-4 border-blue-500/30 border-t-blue-500 rounded-full animate-spin" />
+          <p className="text-xs text-slate-400 font-medium">Cargando sistema Trifoglio EC...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!userSession) {
+    return (
+      <div className="min-h-screen bg-slate-950 text-slate-100 font-sans flex items-center justify-center p-4 relative overflow-hidden selection:bg-blue-500 selection:text-white">
+        {/* Luces de ambiente decorativas en fondo */}
+        <div className="absolute -top-40 -left-40 w-96 h-96 bg-blue-600/15 rounded-full blur-3xl pointer-events-none" />
+        <div className="absolute -bottom-40 -right-40 w-96 h-96 bg-emerald-600/10 rounded-full blur-3xl pointer-events-none" />
+
+        <motion.div
+          initial={{ opacity: 0, y: 20, scale: 0.98 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.4, ease: 'easeOut' }}
+          className="w-full max-w-md bg-slate-900/90 border border-slate-800/80 rounded-2xl p-6 sm:p-8 shadow-2xl backdrop-blur-xl relative z-10 space-y-5"
+        >
+          {/* Logo & Encabezado */}
+          <div className="text-center space-y-1.5">
+            <div className="inline-flex p-2 bg-slate-950 rounded-2xl border border-slate-800 shadow-xl shadow-emerald-900/20 mb-1">
+              <TrifoglioLogo className="w-12 h-12" size={48} />
+            </div>
+            <h1 className="text-2xl font-extrabold text-slate-100 tracking-tight flex items-center justify-center gap-2">
+              Trifoglio EC
+            </h1>
+            <p className="text-xs text-slate-400 max-w-xs mx-auto">
+              Control de Inventario, Entradas y Eficiencia de Despacho
+            </p>
+          </div>
+
+          {/* Pestañas / Tabs: Iniciar Sesión vs Registrarse */}
+          <div className="flex bg-slate-950/80 p-1 rounded-xl border border-slate-800">
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('login');
+                setLoginError('');
+              }}
+              className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-2 ${
+                authMode === 'login'
+                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              Iniciar Sesión
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setAuthMode('register');
+                setLoginError('');
+              }}
+              className={`flex-1 py-2 text-xs font-bold rounded-lg transition-all flex items-center justify-center gap-2 ${
+                authMode === 'register'
+                  ? 'bg-blue-600 text-white shadow-md shadow-blue-600/30'
+                  : 'text-slate-400 hover:text-slate-200'
+              }`}
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              Registrarse
+            </button>
+          </div>
+
+          {/* MENSAJE DE ERROR GLOBAL */}
+          {loginError && (
+            <motion.div
+              initial={{ opacity: 0, y: -5 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="p-3 bg-red-500/10 border border-red-500/30 text-red-400 rounded-xl text-xs flex items-center gap-2"
+            >
+              <AlertTriangle className="w-4 h-4 flex-shrink-0" />
+              <span>{loginError}</span>
+            </motion.div>
+          )}
+
+          {/* ════════════════ MODE 1: INICIAR SESIÓN ════════════════ */}
+          {authMode === 'login' && (
+            <div className="space-y-4">
+              {/* BOTÓN ESTÁNDAR REGISTRO / INICIO RÁPIDO CON GOOGLE */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (customGoogleEmail.trim()) {
+                    handleGoogleAuth(customGoogleEmail);
+                  } else {
+                    setShowGoogleModal(true);
+                  }
+                }}
+                disabled={isLoggingIn}
+                className="w-full bg-white hover:bg-slate-100 text-slate-900 font-bold py-2.5 px-4 rounded-xl shadow-md border border-slate-200 transition flex items-center justify-center gap-2.5 text-xs active:scale-[0.99] disabled:opacity-75"
+              >
+                <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24">
+                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                </svg>
+                <span>Continuar con Google</span>
+              </button>
+
+              {/* DIVIDER */}
+              <div className="relative flex items-center justify-center py-1">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-slate-800" />
+                </div>
+                <span className="relative bg-slate-900 px-3 text-[10px] uppercase font-bold text-slate-500 tracking-wider">
+                  o ingresa con tu correo
+                </span>
+              </div>
+
+              {/* Formulario Estándar Login */}
+              <form onSubmit={handleLogin} className="space-y-3">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">
+                    Usuario / Correo Electrónico
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
+                      <User className="w-4 h-4" />
+                    </div>
+                    <input
+                      type="text"
+                      value={loginUsuario}
+                      onChange={(e) => {
+                        setLoginUsuario(e.target.value);
+                        setLoginError('');
+                      }}
+                      placeholder="ej: usuario@trifoglio.ec"
+                      className="w-full bg-slate-950 border border-slate-700/80 rounded-xl pl-9 pr-4 py-2.5 text-slate-100 text-xs focus:outline-none focus:border-blue-500 transition placeholder:text-slate-600"
+                      required
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">
+                    Contraseña
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
+                      <Lock className="w-4 h-4" />
+                    </div>
+                    <input
+                      type={showPassword ? 'text' : 'password'}
+                      value={loginPassword}
+                      onChange={(e) => {
+                        setLoginPassword(e.target.value);
+                        setLoginError('');
+                      }}
+                      placeholder="••••••••"
+                      className="w-full bg-slate-950 border border-slate-700/80 rounded-xl pl-9 pr-9 py-2.5 text-slate-100 text-xs focus:outline-none focus:border-blue-500 transition placeholder:text-slate-600"
+                      required
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword(!showPassword)}
+                      className="absolute inset-y-0 right-0 pr-3 flex items-center text-slate-500 hover:text-slate-300"
+                      title={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+                    >
+                      {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isLoggingIn}
+                  className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl shadow-lg shadow-blue-600/25 transition flex items-center justify-center gap-2 text-xs mt-2 active:scale-[0.99] disabled:opacity-75"
+                >
+                  {isLoggingIn ? (
+                    <span className="inline-flex items-center gap-2">
+                      <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                      Ingresando...
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-2">
+                      <ShieldCheck className="w-4 h-4" />
+                      Iniciar Sesión
+                    </span>
+                  )}
+                </button>
+              </form>
+
+            </div>
+          )}
+
+          {/* ════════════════ MODE 2: REGISTRARSE / CREAR CUENTA ════════════════ */}
+          {authMode === 'register' && (
+            <div className="space-y-4">
+              {/* BOTÓN ESTÁNDAR REGISTRO RÁPIDO GOOGLE */}
+              <button
+                type="button"
+                onClick={() => {
+                  if (customGoogleEmail.trim()) {
+                    handleGoogleAuth(customGoogleEmail);
+                  } else {
+                    setShowGoogleModal(true);
+                  }
+                }}
+                disabled={isLoggingIn}
+                className="w-full bg-white hover:bg-slate-100 text-slate-900 font-bold py-2.5 px-4 rounded-xl shadow-md border border-slate-200 transition flex items-center justify-center gap-2.5 text-xs active:scale-[0.99] disabled:opacity-75"
+              >
+                <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24">
+                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                </svg>
+                <span>Registrarse con Google</span>
+              </button>
+
+              {/* DIVIDER */}
+              <div className="relative flex items-center justify-center py-1">
+                <div className="absolute inset-0 flex items-center">
+                  <div className="w-full border-t border-slate-800" />
+                </div>
+                <span className="relative bg-slate-900 px-3 text-[10px] uppercase font-bold text-slate-500 tracking-wider">
+                  o regístrate con otras opciones
+                </span>
+              </div>
+
+              {/* Opciones de Método de Registro */}
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRegMethod('email');
+                    setLoginError('');
+                  }}
+                  className={`py-2 px-3 text-xs font-semibold rounded-xl transition flex items-center justify-center gap-2 border ${
+                    regMethod === 'email'
+                      ? 'bg-blue-600/20 text-blue-300 border-blue-500'
+                      : 'bg-slate-950/80 text-slate-400 border-slate-800 hover:text-slate-200'
+                  }`}
+                >
+                  <Mail className="w-4 h-4" />
+                  <span>Con Correo</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRegMethod('phone');
+                    setPhoneStep('form');
+                    setLoginError('');
+                  }}
+                  className={`py-2 px-3 text-xs font-semibold rounded-xl transition flex items-center justify-center gap-2 border ${
+                    regMethod === 'phone'
+                      ? 'bg-emerald-600/20 text-emerald-300 border-emerald-500'
+                      : 'bg-slate-950/80 text-slate-400 border-slate-800 hover:text-slate-200'
+                  }`}
+                >
+                  <Phone className="w-4 h-4" />
+                  <span>Con Teléfono</span>
+                </button>
+              </div>
+
+              {/* REGISTRO POR CORREO Y CONTRASEÑA */}
+              {regMethod === 'email' && (
+                <form onSubmit={handleEmailRegisterSubmit} className="space-y-3 pt-1">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">
+                      Nombre Completo
+                    </label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
+                        <User className="w-4 h-4" />
+                      </div>
+                      <input
+                        type="text"
+                        value={regNombreEmail}
+                        onChange={(e) => setRegNombreEmail(e.target.value)}
+                        placeholder="ej: Valeria Paredes"
+                        className="w-full bg-slate-950 border border-slate-700/80 rounded-xl pl-9 pr-4 py-2 text-slate-100 text-xs focus:outline-none focus:border-blue-500 transition placeholder:text-slate-600"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">
+                      Correo Electrónico
+                    </label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
+                        <Mail className="w-4 h-4" />
+                      </div>
+                      <input
+                        type="email"
+                        value={regEmailInput}
+                        onChange={(e) => setRegEmailInput(e.target.value)}
+                        placeholder="ej: vparedes@trifoglio.ec"
+                        className="w-full bg-slate-950 border border-slate-700/80 rounded-xl pl-9 pr-4 py-2 text-slate-100 text-xs focus:outline-none focus:border-blue-500 transition placeholder:text-slate-600"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">
+                      Contraseña
+                    </label>
+                    <div className="relative">
+                      <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
+                        <Lock className="w-4 h-4" />
+                      </div>
+                      <input
+                        type="password"
+                        value={regPasswordInput}
+                        onChange={(e) => setRegPasswordInput(e.target.value)}
+                        placeholder="••••••••"
+                        className="w-full bg-slate-950 border border-slate-700/80 rounded-xl pl-9 pr-4 py-2 text-slate-100 text-xs focus:outline-none focus:border-blue-500 transition placeholder:text-slate-600"
+                        required
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">
+                      Rol / Cargo
+                    </label>
+                    <select
+                      value={regRolEmail}
+                      onChange={(e) => setRegRolEmail(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-3 py-2 text-slate-100 text-xs focus:outline-none focus:border-blue-500"
+                    >
+                      <option value="Operador de Bodega">Operador de Bodega</option>
+                      <option value="Supervisor de Operaciones">Supervisor de Operaciones</option>
+                      <option value="Coordinador de Despachos">Coordinador de Despachos</option>
+                    </select>
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={isLoggingIn}
+                    className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl shadow-lg shadow-blue-600/25 transition flex items-center justify-center gap-2 text-xs mt-1 active:scale-[0.99]"
+                  >
+                    {isLoggingIn ? (
+                      <span className="inline-flex items-center gap-2">
+                        <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                        Creando Cuenta...
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-2">
+                        <UserPlus className="w-4 h-4" />
+                        Crear Cuenta Nueva
+                      </span>
+                    )}
+                  </button>
+                </form>
+              )}
+
+              {/* REGISTRO POR NÚMERO DE TELÉFONO */}
+              {regMethod === 'phone' && (
+                <div className="space-y-3 pt-1">
+                  {phoneStep === 'form' ? (
+                    <form onSubmit={handlePhoneSendOtp} className="space-y-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">
+                          Nombre Completo
+                        </label>
+                        <div className="relative">
+                          <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
+                            <User className="w-4 h-4" />
+                          </div>
+                          <input
+                            type="text"
+                            value={regNombrePhone}
+                            onChange={(e) => setRegNombrePhone(e.target.value)}
+                            placeholder="ej: Andrés Morales"
+                            className="w-full bg-slate-950 border border-slate-700/80 rounded-xl pl-9 pr-4 py-2 text-slate-100 text-xs focus:outline-none focus:border-emerald-500 transition placeholder:text-slate-600"
+                            required
+                          />
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">
+                          Número Celular / Móvil
+                        </label>
+                        <div className="flex gap-2">
+                          <select
+                            value={regCountryCode}
+                            onChange={(e) => setRegCountryCode(e.target.value)}
+                            className="bg-slate-950 border border-slate-700/80 rounded-xl px-2 py-2 text-slate-100 text-xs focus:outline-none focus:border-emerald-500"
+                          >
+                            <option value="+593">🇪🇨 +593</option>
+                            <option value="+57">🇨🇴 +57</option>
+                            <option value="+51">🇵🇪 +51</option>
+                            <option value="+1">🇺🇸 +1</option>
+                            <option value="+52">🇲🇽 +52</option>
+                          </select>
+                          <div className="relative flex-1">
+                            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
+                              <Smartphone className="w-4 h-4" />
+                            </div>
+                            <input
+                              type="tel"
+                              value={regTelefono}
+                              onChange={(e) => setRegTelefono(e.target.value.replace(/[^0-9]/g, ''))}
+                              placeholder="0991234567"
+                              className="w-full bg-slate-950 border border-slate-700/80 rounded-xl pl-9 pr-4 py-2 text-slate-100 text-xs focus:outline-none focus:border-emerald-500 transition placeholder:text-slate-600"
+                              required
+                            />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">
+                          Rol / Cargo
+                        </label>
+                        <select
+                          value={regRolPhone}
+                          onChange={(e) => setRegRolPhone(e.target.value)}
+                          className="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-3 py-2 text-slate-100 text-xs focus:outline-none focus:border-emerald-500"
+                        >
+                          <option value="Operador de Bodega">Operador de Bodega</option>
+                          <option value="Supervisor de Operaciones">Supervisor de Operaciones</option>
+                          <option value="Coordinador de Despachos">Coordinador de Despachos</option>
+                        </select>
+                      </div>
+
+                      <button
+                        type="submit"
+                        className="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 px-4 rounded-xl shadow-lg shadow-emerald-600/20 transition flex items-center justify-center gap-2 text-xs mt-1 active:scale-[0.99]"
+                      >
+                        <Phone className="w-4 h-4" />
+                        <span>Enviar Código SMS de Verificación</span>
+                      </button>
+                    </form>
+                  ) : (
+                    <form onSubmit={handlePhoneVerifyOtp} className="space-y-3">
+                      <div className="bg-emerald-950/40 border border-emerald-500/30 rounded-xl p-3 text-xs text-emerald-300 space-y-1">
+                        <p className="font-semibold flex items-center gap-1.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                          Código enviado por SMS
+                        </p>
+                        <p className="text-[11px] text-slate-300">
+                          Se envió el código a <span className="font-bold text-emerald-200">{regCountryCode} {regTelefono}</span>.
+                        </p>
+                        <div className="mt-1 pt-1 border-t border-emerald-500/20 flex items-center justify-between text-[10px]">
+                          <span>Tu código de prueba:</span>
+                          <span className="font-mono bg-emerald-500/20 px-2 py-0.5 rounded text-emerald-200 font-bold">{simulatedOtp}</span>
+                        </div>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">
+                          Código de Verificación (4 dígitos)
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={4}
+                          value={otpInput}
+                          onChange={(e) => setOtpInput(e.target.value)}
+                          placeholder="0000"
+                          className="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-4 py-2.5 text-center text-slate-100 font-mono text-lg font-bold tracking-widest focus:outline-none focus:border-emerald-500 transition placeholder:text-slate-700"
+                          required
+                        />
+                      </div>
+
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setPhoneStep('form')}
+                          className="px-3 py-2 bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-semibold rounded-xl transition"
+                        >
+                          Volver
+                        </button>
+                        <button
+                          type="submit"
+                          disabled={isLoggingIn}
+                          className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 px-4 rounded-xl shadow-lg shadow-emerald-600/25 transition flex items-center justify-center gap-2 text-xs active:scale-[0.99]"
+                        >
+                          {isLoggingIn ? (
+                            <span className="inline-flex items-center gap-2">
+                              <span className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                              Verificando...
+                            </span>
+                          ) : (
+                            <span className="inline-flex items-center gap-2">
+                              <CheckCircle2 className="w-4 h-4" />
+                              Confirmar y Registrar
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="pt-2 border-t border-slate-800 text-center">
+            <p className="text-[11px] text-slate-500 flex items-center justify-center gap-1.5">
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
+              Acceso verificado • Planta Trifoglio EC
+            </p>
+          </div>
+        </motion.div>
+
+        {/* ════════════════ MODAL ESTÁNDAR DE GOOGLE SIGN-IN ════════════════ */}
+        {showGoogleModal && (
+          <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              className="bg-slate-900 border border-slate-800 w-full max-w-sm rounded-2xl p-6 shadow-2xl space-y-5 text-left relative"
+            >
+              <div className="flex items-center justify-between border-b border-slate-800 pb-3">
+                <div className="flex items-center gap-2">
+                  <svg className="w-5 h-5 flex-shrink-0" viewBox="0 0 24 24">
+                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                    <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                  </svg>
+                  <span className="text-sm font-bold text-slate-100">Iniciar sesión con Google</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowGoogleModal(false)}
+                  className="text-slate-400 hover:text-white text-xs font-bold px-2 py-1 bg-slate-800 rounded-lg"
+                >
+                  ✕
+                </button>
+              </div>
+
+              <p className="text-xs text-slate-300">
+                Ingresa tu correo de Google para acceder directamente a tu cuenta en <strong className="text-white">Trifoglio EC</strong>:
+              </p>
+
+              {/* Formulario de ingreso de correo Google */}
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (customGoogleEmail.trim()) {
+                    handleGoogleAuth(customGoogleEmail);
+                  }
+                }}
+                className="space-y-3"
+              >
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 uppercase mb-1">
+                    Correo Electrónico de Google
+                  </label>
+                  <div className="relative">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
+                      <Mail className="w-4 h-4" />
+                    </div>
+                    <input
+                      type="email"
+                      value={customGoogleEmail}
+                      onChange={(e) => setCustomGoogleEmail(e.target.value)}
+                      placeholder="tu.correo@gmail.com"
+                      className="w-full bg-slate-950 border border-slate-700/80 rounded-xl pl-9 pr-4 py-2.5 text-slate-100 text-xs focus:outline-none focus:border-blue-500 transition placeholder:text-slate-600"
+                      required
+                      autoFocus
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isLoggingIn || !customGoogleEmail.trim()}
+                  className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-4 rounded-xl shadow-lg shadow-blue-600/25 transition flex items-center justify-center gap-2 text-xs active:scale-[0.99] disabled:opacity-50"
+                >
+                  <ArrowRight className="w-4 h-4" />
+                  <span>Continuar con esta cuenta</span>
+                </button>
+              </form>
+            </motion.div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-h-screen bg-slate-900 text-slate-100 font-sans selection:bg-blue-500 selection:text-white">
+      {/* HEADER PRINCIPAL */}
+      <header className="border-b border-slate-800 bg-slate-950/80 backdrop-blur sticky top-0 z-50">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="p-1 bg-slate-900 rounded-xl border border-slate-800 shadow-md flex items-center justify-center">
+              <TrifoglioLogo className="w-9 h-9" size={36} />
+            </div>
+            <div>
+              <h1 className="text-xl font-bold text-slate-100 tracking-tight flex items-center gap-2">
+                Trifoglio EC
+                <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium flex items-center gap-1">
+                  <span>☘️</span> Control de Stock & Producción
+                </span>
+              </h1>
+              <p className="text-xs text-slate-400">Control de stock disponible, carga de entradas y registro de despachos</p>
+            </div>
+          </div>
+
+          {/* Quick Metrics Header & User Profile */}
+          <div className="flex items-center gap-3 sm:gap-4 overflow-x-auto pb-1 md:pb-0">
+            <div className="bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 flex items-center gap-3 min-w-max">
+              <Box className="w-4 h-4 text-emerald-400" />
+              <div>
+                <p className="text-[10px] uppercase font-semibold text-slate-400">Stock Total</p>
+                <p className="text-sm font-bold text-slate-100">{totalStockUnidades.toLocaleString()} un</p>
+              </div>
+            </div>
+
+            <div className="bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 flex items-center gap-3 min-w-max">
+              <Truck className="w-4 h-4 text-blue-400" />
+              <div>
+                <p className="text-[10px] uppercase font-semibold text-slate-400">Entregas Hoy</p>
+                <p className="text-sm font-bold text-blue-400">{totalDespachosHoy.toLocaleString()} un</p>
+              </div>
+            </div>
+
+            <div className="bg-slate-900 border border-slate-800 rounded-lg px-3 py-1.5 flex items-center gap-3 min-w-max">
+              <ArrowDownRight className="w-4 h-4 text-amber-400" />
+              <div>
+                <p className="text-[10px] uppercase font-semibold text-slate-400">Entradas Hoy</p>
+                <p className="text-sm font-bold text-amber-400">{totalEntradasHoy.toLocaleString()} un</p>
+              </div>
+            </div>
+
+            {/* Perfil de Usuario Sesión & Cerrar Sesión */}
+            {userSession && (
+              <div className="flex items-center gap-2 pl-2 sm:pl-3 border-l border-slate-800 min-w-max">
+                <div className="flex items-center gap-2 bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1.5">
+                  <div className="w-7 h-7 rounded-full bg-blue-600 text-white font-bold text-xs flex items-center justify-center border border-blue-400/30 shadow-sm flex-shrink-0">
+                    {userSession.avatar}
+                  </div>
+                  <div className="hidden sm:block text-left pr-1">
+                    <p className="text-xs font-bold text-slate-100 leading-tight">{userSession.nombre}</p>
+                    <p className="text-[10px] text-blue-400 font-medium leading-tight">{userSession.rol}</p>
+                  </div>
+                </div>
+                <button
+                  onClick={handleLogout}
+                  className="p-2 text-slate-400 hover:text-red-400 hover:bg-red-500/10 rounded-lg border border-transparent hover:border-red-500/20 transition flex items-center gap-1.5 text-xs font-medium"
+                  title="Cerrar Sesión"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span className="hidden md:inline">Salir</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+
+      {/* NAVEGACIÓN SECUNDARIA (TABS) */}
+      <nav className="bg-slate-950 border-b border-slate-800">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+          <div className="flex space-x-1 sm:space-x-4 overflow-x-auto py-2">
+            <button
+              onClick={() => setActiveTab('dashboard')}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm transition-all whitespace-nowrap ${
+                activeTab === 'dashboard'
+                  ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              <BarChart2 className="w-4 h-4" />
+              <span>Monitoreo & Dashboard</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('entrada')}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm transition-all whitespace-nowrap ${
+                activeTab === 'entrada'
+                  ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              <PlusCircle className="w-4 h-4" />
+              <span>Cargar Inventario</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('entrega')}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm transition-all whitespace-nowrap ${
+                activeTab === 'entrega'
+                  ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              <Truck className="w-4 h-4" />
+              <span>Registrar Entrega</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('historico')}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm transition-all whitespace-nowrap ${
+                activeTab === 'historico'
+                  ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              <ListFilter className="w-4 h-4" />
+              <span>Histórico & Reportes</span>
+            </button>
+
+            <button
+              onClick={() => setActiveTab('eficiencia')}
+              className={`flex items-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm transition-all whitespace-nowrap ${
+                activeTab === 'eficiencia'
+                  ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20'
+                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+              }`}
+            >
+              <Clock className="w-4 h-4 text-amber-400" />
+              <span>Eficiencia de Despacho</span>
+            </button>
+
+            <button
+              onClick={() => abrirGeneradorSticker(listaSkus[0] || '40002249')}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-lg font-bold text-xs bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 transition-all whitespace-nowrap sm:ml-auto shadow-sm"
+              title="Generar e imprimir sticker/etiqueta QR con SKU y Lote"
+            >
+              <Tag className="w-4 h-4 text-emerald-400" />
+              <span>Imprimir Sticker QR 🏷️</span>
+            </button>
+          </div>
+        </div>
+      </nav>
+
+      {/* CONTENIDO PRINCIPAL */}
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        
+        {/* ════════════════════════════════════════════════════════════════════
+            TAB 1: MONITOREO Y DASHBOARD
+           ════════════════════════════════════════════════════════════════════ */}
+        {activeTab === 'dashboard' && (
+          <div className="space-y-8">
+            {/* CABECERA DEL PANEL DE CONTROL Y BOTÓN DE DESCARGAR RESUMEN */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-800/80 border border-slate-700/80 rounded-2xl p-4 sm:p-5 shadow-lg">
+              <div className="flex items-center gap-3">
+                <div className="p-3 bg-blue-500/10 text-blue-400 rounded-xl border border-blue-500/20">
+                  <BarChart2 className="w-6 h-6 text-blue-400" />
+                </div>
+                <div>
+                  <h2 className="text-base sm:text-lg font-extrabold text-slate-100 flex items-center gap-2">
+                    Panel de Control & Resumen Ejecutivo
+                  </h2>
+                  <p className="text-xs text-slate-400">
+                    Monitoreo en tiempo real de inventario, métricas KPI, despachos del día y eficiencia de rotación.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={descargarResumenPDF}
+                className="flex items-center justify-center gap-2 px-4 py-2.5 bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-600 hover:from-blue-500 hover:to-indigo-500 text-white font-bold text-xs sm:text-sm rounded-xl shadow-lg shadow-blue-600/25 border border-blue-400/30 transition-all hover:scale-[1.02] active:scale-[0.98] cursor-pointer min-w-max"
+                title="Exportar métricas KPI y toda la información vista en el panel de control a un resumen PDF imprimible"
+              >
+                <Download className="w-4 h-4" />
+                <FileText className="w-4 h-4 text-blue-200" />
+                <span>Descargar Resumen PDF</span>
+              </button>
+            </div>
+
+            {/* CARDS KPIS CON ANIMACIÓN DE PULSO Y RESALTADO */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <motion.div
+                key={`kpi-card-stock-${totalStockUnidades}`}
+                initial={false}
+                animate={{
+                  borderColor: [
+                    'rgba(51, 65, 85, 0.6)',
+                    'rgba(16, 185, 129, 0.8)',
+                    'rgba(51, 65, 85, 0.6)'
+                  ],
+                  boxShadow: [
+                    '0 0 0 0 rgba(16, 185, 129, 0)',
+                    '0 0 18px 2px rgba(16, 185, 129, 0.35)',
+                    '0 0 0 0 rgba(16, 185, 129, 0)'
+                  ]
+                }}
+                transition={{ duration: 0.65, ease: "easeInOut" }}
+                className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-5 relative overflow-hidden"
+              >
+                <div className="flex justify-between items-start">
+                  <div>
+                    <p className="text-xs font-semibold uppercase text-slate-400">Total Stock Disponible</p>
+                    <motion.h3
+                      key={`kpi-val-stock-${totalStockUnidades}`}
+                      initial={{ scale: 0.9, opacity: 0.8 }}
+                      animate={{ scale: [0.9, 1.12, 1], opacity: 1 }}
+                      transition={{ duration: 0.35, ease: "easeOut" }}
+                      className="text-3xl font-extrabold text-slate-100 mt-2"
+                    >
+                      {totalStockUnidades.toLocaleString()}
+                    </motion.h3>
+                    <p className="text-xs text-slate-400 mt-1">unidades empacadas en bodega</p>
+                  </div>
+                  <div className="p-3 bg-emerald-500/10 text-emerald-400 rounded-lg border border-emerald-500/20">
+                    <Box className="w-6 h-6" />
+                  </div>
+                </div>
+              </motion.div>
+
+              <motion.div
+                key={`kpi-card-despachos-${totalDespachosHoy}`}
+                initial={false}
+                animate={{
+                  borderColor: [
+                    'rgba(51, 65, 85, 0.6)',
+                    'rgba(59, 130, 246, 0.8)',
+                    'rgba(51, 65, 85, 0.6)'
+                  ],
+                  boxShadow: [
+                    '0 0 0 0 rgba(59, 130, 246, 0)',
+                    '0 0 18px 2px rgba(59, 130, 246, 0.35)',
+                    '0 0 0 0 rgba(59, 130, 246, 0)'
+                  ]
+                }}
+                transition={{ duration: 0.65, ease: "easeInOut" }}
+                className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-5 relative overflow-hidden"
+              >
+                <div className="flex justify-between items-start">
+                  <div>
+                    <p className="text-xs font-semibold uppercase text-slate-400">Despachos del Día</p>
+                    <motion.h3
+                      key={`kpi-val-despachos-${totalDespachosHoy}`}
+                      initial={{ scale: 0.9, opacity: 0.8 }}
+                      animate={{ scale: [0.9, 1.12, 1], opacity: 1 }}
+                      transition={{ duration: 0.35, ease: "easeOut" }}
+                      className="text-3xl font-extrabold text-blue-400 mt-2"
+                    >
+                      {totalDespachosHoy.toLocaleString()}
+                    </motion.h3>
+                    <p className="text-xs text-slate-400 mt-1">unidades entregadas hoy</p>
+                  </div>
+                  <div className="p-3 bg-blue-500/10 text-blue-400 rounded-lg border border-blue-500/20">
+                    <Truck className="w-6 h-6" />
+                  </div>
+                </div>
+              </motion.div>
+
+              <motion.div
+                key={`kpi-card-entradas-${totalEntradasHoy}`}
+                initial={false}
+                animate={{
+                  borderColor: [
+                    'rgba(51, 65, 85, 0.6)',
+                    'rgba(245, 158, 11, 0.8)',
+                    'rgba(51, 65, 85, 0.6)'
+                  ],
+                  boxShadow: [
+                    '0 0 0 0 rgba(245, 158, 11, 0)',
+                    '0 0 18px 2px rgba(245, 158, 11, 0.35)',
+                    '0 0 0 0 rgba(245, 158, 11, 0)'
+                  ]
+                }}
+                transition={{ duration: 0.65, ease: "easeInOut" }}
+                className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-5 relative overflow-hidden"
+              >
+                <div className="flex justify-between items-start">
+                  <div>
+                    <p className="text-xs font-semibold uppercase text-slate-400">Entradas del Día</p>
+                    <motion.h3
+                      key={`kpi-val-entradas-${totalEntradasHoy}`}
+                      initial={{ scale: 0.9, opacity: 0.8 }}
+                      animate={{ scale: [0.9, 1.12, 1], opacity: 1 }}
+                      transition={{ duration: 0.35, ease: "easeOut" }}
+                      className="text-3xl font-extrabold text-amber-400 mt-2"
+                    >
+                      {totalEntradasHoy.toLocaleString()}
+                    </motion.h3>
+                    <p className="text-xs text-slate-400 mt-1">unidades ingresadas hoy</p>
+                  </div>
+                  <div className="p-3 bg-amber-500/10 text-amber-400 rounded-lg border border-amber-500/20">
+                    <ArrowDownRight className="w-6 h-6" />
+                  </div>
+                </div>
+              </motion.div>
+
+              <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-5 relative overflow-hidden">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <p className="text-xs font-semibold uppercase text-slate-400">SKUs Registrados</p>
+                    <h3 className="text-3xl font-extrabold text-purple-400 mt-2">{listaSkus.length}</h3>
+                    <p className="text-xs text-slate-400 mt-1">{skusCriticos.length} SKUs con bajo stock (&lt;50 un)</p>
+                  </div>
+                  <div className="p-3 bg-purple-500/10 text-purple-400 rounded-lg border border-purple-500/20">
+                    <Layers className="w-6 h-6" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* ALERTAS Y ACCIONES RÁPIDAS */}
+            {skusCriticos.length > 0 && (
+              <div className="bg-amber-500/10 border border-amber-500/30 rounded-xl p-4 flex items-start gap-3 text-amber-200">
+                <AlertTriangle className="w-5 h-5 text-amber-400 flex-shrink-0 mt-0.5" />
+                <div className="flex-1 text-sm">
+                  <span className="font-semibold text-amber-300">Alerta de Stock Bajo:</span> Los siguientes SKUs tienen menos de 50 unidades disponibles:{" "}
+                  <span className="font-mono text-xs font-bold text-amber-100">{skusCriticos.join(', ')}</span>.
+                </div>
+                <button
+                  onClick={() => setActiveTab('entrada')}
+                  className="text-xs bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold px-3 py-1.5 rounded-lg transition"
+                >
+                  ➕ Reponer Stock
+                </button>
+              </div>
+            )}
+
+            {/* SECCIÓN DE AUDITORÍA PERSONAL: ÚLTIMAS 5 ACCIONES DE LA SESIÓN */}
+            <div className="bg-slate-800/60 border border-slate-700/60 rounded-2xl p-5 shadow-lg">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-slate-700/60">
+                <div className="flex items-center gap-3">
+                  <div className="p-2.5 bg-blue-500/10 text-blue-400 rounded-xl border border-blue-500/20">
+                    <ShieldCheck className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+                      Auditoría Personal — Actividad Reciente
+                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20 font-medium">
+                        Últimas 5 acciones
+                      </span>
+                    </h2>
+                    <p className="text-xs text-slate-400">
+                      Registro de operaciones realizadas por{' '}
+                      <strong className="text-slate-200">{userSession?.nombre || 'ti'}</strong> ({userSession?.rol || 'Usuario de Sesión'})
+                    </p>
+                  </div>
+                </div>
+
+                <div className="text-right text-xs text-slate-400 hidden sm:block">
+                  <span className="inline-flex items-center gap-1.5 bg-slate-900/80 px-3 py-1.5 rounded-lg border border-slate-700/80">
+                    <User className="w-3.5 h-3.5 text-emerald-400" />
+                    <span className="font-mono text-slate-300">{userSession?.usuario}</span>
+                  </span>
+                </div>
+              </div>
+
+              {ultimasAccionesUsuario.length === 0 ? (
+                <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-6 text-center">
+                  <Clock className="w-8 h-8 text-slate-600 mx-auto mb-2 animate-pulse" />
+                  <p className="text-xs font-semibold text-slate-300">Sin acciones registradas aún en esta sesión</p>
+                  <p className="text-[11px] text-slate-500 mt-1 max-w-md mx-auto">
+                    Tus operaciones (entradas registradas, despachos generados, escaneo de códigos o reportes exportados) se mostrarán automáticamente aquí para tu auditoría personal.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                  {ultimasAccionesUsuario.map((act, idx) => {
+                    let badgeBg = 'bg-blue-500/10 text-blue-400 border-blue-500/20';
+                    let icon = <CheckCircle2 className="w-3.5 h-3.5 text-blue-400" />;
+
+                    if (act.badgeColor === 'amber') {
+                      badgeBg = 'bg-amber-500/10 text-amber-400 border-amber-500/20';
+                      icon = <ArrowDownRight className="w-3.5 h-3.5 text-amber-400" />;
+                    } else if (act.badgeColor === 'emerald') {
+                      badgeBg = 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
+                      icon = <QrCode className="w-3.5 h-3.5 text-emerald-400" />;
+                    } else if (act.badgeColor === 'purple') {
+                      badgeBg = 'bg-purple-500/10 text-purple-400 border-purple-500/20';
+                      icon = <Printer className="w-3.5 h-3.5 text-purple-400" />;
+                    } else if (act.badgeColor === 'cyan') {
+                      badgeBg = 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20';
+                      icon = <FileText className="w-3.5 h-3.5 text-cyan-400" />;
+                    } else if (act.badgeColor === 'red') {
+                      badgeBg = 'bg-red-500/10 text-red-400 border-red-500/20';
+                      icon = <RotateCcw className="w-3.5 h-3.5 text-red-400" />;
+                    } else {
+                      icon = <Truck className="w-3.5 h-3.5 text-blue-400" />;
+                    }
+
+                    return (
+                      <motion.div
+                        key={act.id}
+                        initial={{ opacity: 0, y: 8 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        transition={{ duration: 0.2, delay: idx * 0.04 }}
+                        className="bg-slate-900/90 border border-slate-700/70 hover:border-slate-600 rounded-xl p-3 flex flex-col justify-between transition shadow-sm"
+                      >
+                        <div>
+                          <div className="flex items-center justify-between gap-1 mb-2">
+                            <span className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-bold border ${badgeBg}`}>
+                              {icon}
+                              {act.tipoAccion}
+                            </span>
+                            <span className="text-[10px] font-mono text-slate-500">{act.hora}</span>
+                          </div>
+                          <p className="text-xs font-medium text-slate-200 line-clamp-2 leading-snug">
+                            {act.detalle}
+                          </p>
+                        </div>
+                        <div className="mt-2 pt-2 border-t border-slate-800 flex items-center justify-between text-[10px] text-slate-500">
+                          <span className="truncate">{act.fecha}</span>
+                          <span className="font-mono text-slate-400 font-semibold">#{idx + 1}</span>
+                        </div>
+                      </motion.div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {/* MONITOREO DE STOCK POR SKU Y GRÁFICOS */}
+            <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+              {/* TABLA DE INVENTARIO DISPONIBLE */}
+              <div className="lg:col-span-2 bg-slate-800/60 border border-slate-700/60 rounded-xl p-5">
+                <div className="flex items-center justify-between mb-4">
+                  <div>
+                    <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
+                      <Box className="w-4 h-4 text-emerald-400" />
+                      Inventario Actual por SKU
+                    </h2>
+                    <p className="text-xs text-slate-400">Clic en un SKU para desplegar sus últimos 3 movimientos</p>
+                  </div>
+                  <button
+                    onClick={() => setActiveTab('entrada')}
+                    className="text-xs bg-blue-600 hover:bg-blue-500 text-white font-medium px-3 py-1.5 rounded-lg flex items-center gap-1 transition"
+                  >
+                    <PlusCircle className="w-3.5 h-3.5" />
+                    Cargar Stock
+                  </button>
+                </div>
+
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm text-left">
+                    <thead className="text-xs uppercase bg-slate-900/60 text-slate-400 border-b border-slate-700">
+                      <tr>
+                        <th className="py-3 px-3">SKU / Empaque</th>
+                        <th className="py-3 px-3 text-center">Unidades/Paquete</th>
+                        <th className="py-3 px-3 text-right">Paquetes Completo</th>
+                        <th className="py-3 px-3 text-right">Total Unidades</th>
+                        <th className="py-3 px-3 text-center">Estado</th>
+                        <th className="py-3 px-3 text-center">Etiqueta QR</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-700/50 text-slate-200">
+                      {listaSkus.map(sku => {
+                        const cant = stock[sku] || 0;
+                        const unPq = UN_PQ[sku] || 50;
+                        const paq = Math.floor(cant / unPq);
+                        const resto = cant % unPq;
+                        const isExpanded = !!expandedSkus[sku];
+                        const ultimosMovs = movimientos.filter(m => m.sku === sku).slice(0, 3);
+
+                        return (
+                          <React.Fragment key={sku}>
+                            <tr
+                              onClick={() => toggleExpandSku(sku)}
+                              className={`hover:bg-slate-700/40 cursor-pointer transition select-none ${
+                                isExpanded ? 'bg-slate-800/80' : ''
+                              }`}
+                            >
+                              <td className="py-2.5 px-3 font-mono font-bold text-slate-100 flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    toggleExpandSku(sku);
+                                  }}
+                                  className="p-1 rounded text-slate-400 hover:text-blue-400 hover:bg-slate-700/60 transition"
+                                  title={isExpanded ? "Ocultar mini-historial" : "Ver últimos movimientos"}
+                                >
+                                  {isExpanded ? <ChevronUp className="w-4 h-4 text-blue-400" /> : <ChevronDown className="w-4 h-4" />}
+                                </button>
+                                <span className="hover:text-blue-400 transition">{sku}</span>
+                              </td>
+                              <td className="py-2.5 px-3 text-center text-slate-400 text-xs">{unPq} un/pq</td>
+                              <td className="py-2.5 px-3 text-right font-medium text-slate-300">
+                                {paq} paq {resto > 0 && <span className="text-xs text-slate-400">(+{resto} un)</span>}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-bold text-emerald-400 text-base">
+                                {cant.toLocaleString()}
+                              </td>
+                              <td className="py-2.5 px-3 text-center">
+                                {cant === 0 ? (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-red-500/10 text-red-400 border border-red-500/20">
+                                    Agotado
+                                  </span>
+                                ) : cant < 50 ? (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                                    Bajo
+                                  </span>
+                                ) : (
+                                  <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                                    Disponible
+                                  </span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 text-center" onClick={(e) => e.stopPropagation()}>
+                                <button
+                                  type="button"
+                                  onClick={() => abrirGeneradorSticker(sku, undefined, cant > 0 ? cant : unPq, paq > 0 ? paq : 1)}
+                                  className="p-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 transition text-xs inline-flex items-center gap-1 font-semibold"
+                                  title="Generar e imprimir Sticker QR para este SKU"
+                                >
+                                  <QrCode className="w-3.5 h-3.5" />
+                                  <span>Sticker</span>
+                                </button>
+                              </td>
+                            </tr>
+
+                            {isExpanded && (
+                              <tr className="bg-slate-950/80">
+                                <td colSpan={6} className="p-3 sm:p-4 border-b border-slate-700/80">
+                                  <div className="bg-slate-900/90 border border-slate-700/70 rounded-xl p-3.5 space-y-3 shadow-inner">
+                                    <div className="flex items-center justify-between">
+                                      <div className="flex items-center gap-2">
+                                        <History className="w-4 h-4 text-blue-400" />
+                                        <span className="text-xs font-bold text-slate-200">
+                                          Últimos 3 Movimientos para <span className="font-mono text-blue-400">{sku}</span>
+                                        </span>
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setFiltroSku(sku);
+                                          setActiveTab('historico');
+                                        }}
+                                        className="text-[11px] text-blue-400 hover:text-blue-300 hover:underline font-medium flex items-center gap-1"
+                                      >
+                                        Ver todos en Histórico ↗
+                                      </button>
+                                    </div>
+
+                                    {ultimosMovs.length === 0 ? (
+                                      <p className="text-xs text-slate-500 py-2 text-center italic">
+                                        No se han registrado movimientos aún para este SKU.
+                                      </p>
+                                    ) : (
+                                      <div className="space-y-2">
+                                        {ultimosMovs.map(m => (
+                                          <div
+                                            key={m.id}
+                                            className="bg-slate-950/80 border border-slate-800 rounded-lg p-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs hover:border-slate-700 transition"
+                                          >
+                                            <div className="flex items-center gap-2.5">
+                                              {m.tipo === 'entrada' ? (
+                                                <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                                                  <ArrowDownRight className="w-3 h-3" />
+                                                  Entrada
+                                                </span>
+                                              ) : (
+                                                <span className="inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                                                  <Truck className="w-3 h-3" />
+                                                  Entrega
+                                                </span>
+                                              )}
+                                              <span className="text-slate-400">{m.fecha} ({m.hora})</span>
+                                              <span className="text-slate-200 font-medium truncate max-w-[200px]">
+                                                {m.destinoONota}
+                                              </span>
+                                            </div>
+
+                                            <div className="flex items-center justify-between sm:justify-end gap-3 font-medium">
+                                              {m.documento && (
+                                                <span className="text-[11px] text-slate-500 font-mono">
+                                                  Doc: {m.documento}
+                                                </span>
+                                              )}
+                                              <span className={`font-bold text-xs ${m.tipo === 'entrada' ? 'text-amber-400' : 'text-blue-400'}`}>
+                                                {m.tipo === 'entrada' ? '+' : '-'}{m.cantidad.toLocaleString()} un
+                                              </span>
+                                            </div>
+                                          </div>
+                                        ))}
+                                      </div>
+                                    )}
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+
+              {/* COLUMNA DERECHA: TOP SKUS & CHARTS */}
+              <div className="space-y-6">
+                <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-5">
+                  <h3 className="text-sm font-bold text-slate-100 mb-3 flex items-center gap-2">
+                    <TrendingUp className="w-4 h-4 text-blue-400" />
+                    Top Stock por SKU (Unidades)
+                  </h3>
+                  {datosStockChart.length > 0 ? (
+                    <div className="h-60 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={datosStockChart} layout="vertical" margin={{ left: -10, right: 10 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                          <XAxis type="number" tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                          <YAxis dataKey="sku" type="category" tick={{ fill: '#94a3b8', fontSize: 10 }} width={70} />
+                          <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#f1f5f9', borderRadius: '8px' }} />
+                          <Bar dataKey="cantidad" fill="#10b981" radius={[0, 4, 4, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500 text-center py-10">Sin stock registrado</p>
+                  )}
+                </div>
+
+                <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-5">
+                  <h3 className="text-sm font-bold text-slate-100 mb-3 flex items-center gap-2">
+                    <Truck className="w-4 h-4 text-blue-400" />
+                    Mayores Entregas por SKU
+                  </h3>
+                  {datosEntregasPorSku.length > 0 ? (
+                    <div className="h-52 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <BarChart data={datosEntregasPorSku} margin={{ bottom: 15 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                          <XAxis dataKey="sku" tick={{ fill: '#94a3b8', fontSize: 9 }} angle={-30} textAnchor="end" />
+                          <YAxis tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                          <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#f1f5f9', borderRadius: '8px' }} />
+                          <Bar dataKey="cantidad" fill="#3b82f6" radius={[4, 4, 0, 0]} />
+                        </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500 text-center py-8">Sin despachos registrados</p>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* RESUMEN DE EFICIENCIA DE DESPACHO */}
+            <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border border-amber-500/30 rounded-2xl p-5 shadow-xl relative overflow-hidden flex flex-col md:flex-row items-center justify-between gap-6">
+              <div className="flex items-center gap-4">
+                <div className="p-3.5 bg-amber-500/15 border border-amber-500/30 text-amber-400 rounded-2xl flex-shrink-0 shadow-lg shadow-amber-500/10">
+                  <Clock className="w-7 h-7" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="text-xs font-bold text-amber-400 uppercase tracking-wider bg-amber-500/10 px-2 py-0.5 rounded border border-amber-500/20">
+                      ⚡ Análisis de Rotación de Bodega
+                    </span>
+                    <span className="text-xs text-slate-400">Ciclo Entrada → Salida</span>
+                  </div>
+                  <h3 className="text-base font-extrabold text-slate-100">
+                    Tiempo Promedio de Despacho: <span className="text-amber-400 font-mono text-lg">{datosEficienciaDespacho.promedioGlobalDias} días</span>
+                    <span className="text-slate-400 text-xs font-normal ml-2">({datosEficienciaDespacho.promedioGlobalHoras} hrs en bodega)</span>
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-1">
+                    El SKU más ágil se despacha en <strong className="text-emerald-400 font-mono">{datosEficienciaDespacho.masRapido?.diasPromedio} días</strong> ({datosEficienciaDespacho.masRapido?.sku}). Cumplimiento de meta ≤3 días: <strong className="text-blue-400 font-mono">{datosEficienciaDespacho.pctEficiencia}%</strong>.
+                  </p>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setActiveTab('eficiencia')}
+                className="w-full md:w-auto bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-2.5 rounded-xl text-xs transition flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 whitespace-nowrap"
+              >
+                <Zap className="w-4 h-4 fill-slate-950" />
+                <span>Ver Análisis de Eficiencia Completo</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* TENDENCIA DE MOVIMIENTOS */}
+            <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-5">
+              <h3 className="text-sm font-bold text-slate-100 mb-4 flex items-center gap-2">
+                <Calendar className="w-4 h-4 text-purple-400" />
+                Histórico de Entradas vs Entregas (Últimos 14 días)
+              </h3>
+              <div className="h-64 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={datosTendenciaFechas}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                    <XAxis dataKey="fecha" tick={{ fill: '#94a3b8', fontSize: 11 }} />
+                    <YAxis tick={{ fill: '#94a3b8', fontSize: 11 }} />
+                    <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#f1f5f9', borderRadius: '8px' }} />
+                    <Line type="monotone" dataKey="entradas" name="Entradas Stock" stroke="#f59e0b" strokeWidth={2} dot={{ r: 3 }} />
+                    <Line type="monotone" dataKey="entregas" name="Entregas/Despachos" stroke="#3b82f6" strokeWidth={2} dot={{ r: 3 }} />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════════
+            TAB 2: CARGAR / AGREGAR INVENTARIO (ENTRADAS)
+           ════════════════════════════════════════════════════════════════════ */}
+        {activeTab === 'entrada' && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            {/* FORMULARIO */}
+            <div className="lg:col-span-7 bg-slate-800/60 border border-slate-700/60 rounded-xl p-6">
+              <div className="border-b border-slate-700 pb-4 mb-6 flex items-start justify-between gap-3">
+                <div>
+                  <h2 className="text-lg font-bold text-slate-100 flex items-center gap-2">
+                    <PlusCircle className="w-5 h-5 text-blue-400" />
+                    Cargar / Ingresar Stock
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Ingresa las unidades recibidas o producidas para sumarlas al inventario disponible.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setQrScannerTargetTab('entrada');
+                    setQrScannerModalOpen(true);
+                  }}
+                  className="bg-blue-600 hover:bg-blue-500 text-white border border-blue-400/40 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition flex-shrink-0 shadow-md shadow-blue-600/20"
+                  title="Escanear código QR / Barras con la cámara"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  <span>📷 Escanear QR</span>
+                </button>
+              </div>
+
+              <form onSubmit={handleAgregarEntrada} className="space-y-5">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 uppercase mb-1.5">
+                      Fecha de Ingreso
+                    </label>
+                    <input
+                      type="date"
+                      value={entFecha}
+                      onChange={e => setEntFecha(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2.5 text-slate-100 text-sm focus:outline-none focus:border-blue-500"
+                      required
+                    />
+                  </div>
+
+                  <div>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label className="block text-xs font-semibold text-slate-300 uppercase">
+                        Seleccionar SKU / Empaque
+                      </label>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setQrScannerTargetTab('entrada');
+                          setQrScannerModalOpen(true);
+                        }}
+                        className="text-[11px] bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 hover:text-blue-300 border border-blue-500/30 px-2 py-0.5 rounded-md transition flex items-center gap-1 font-semibold"
+                        title="Escanear código QR o de barras con la cámara"
+                      >
+                        <QrCode className="w-3 h-3 text-blue-400" />
+                        <span>Escáner</span>
+                      </button>
+                    </div>
+                    <select
+                      value={entSku}
+                      onChange={e => setEntSku(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2.5 text-slate-100 text-sm focus:outline-none focus:border-blue-500"
+                      required
+                    >
+                      <option value="">-- Selecciona SKU --</option>
+                      {listaSkus.map(s => (
+                        <option key={s} value={s}>
+                          {s} (Cap: {UN_PQ[s] || 50} un/pq)
+                        </option>
+                      ))}
+                      <option value="OTRO">➕ Otro SKU / Personalizado</option>
+                    </select>
+                  </div>
+                </div>
+
+                {entSku === 'OTRO' && (
+                  <div>
+                    <label className="block text-xs font-semibold text-amber-300 uppercase mb-1.5">
+                      Código / Nombre de Nuevo SKU
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ej: 40009999"
+                      value={entSkuCustom}
+                      onChange={e => setEntSkuCustom(e.target.value)}
+                      className="w-full bg-slate-900 border border-amber-500/50 rounded-lg px-3.5 py-2.5 text-slate-100 text-sm focus:outline-none focus:border-amber-400"
+                      required
+                    />
+                  </div>
+                )}
+
+                {/* NÚMERO DE LOTE Y DESCRIPCIÓN PARA DETECCIÓN DE DUPLICADOS */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 uppercase mb-1.5 flex items-center justify-between flex-wrap gap-1">
+                      <span className="flex items-center gap-1.5">
+                        <span>Número de Lote</span>
+                        <span className="text-[10px] bg-blue-500/15 text-blue-400 border border-blue-500/30 px-1.5 py-0.5 rounded font-mono font-semibold">
+                          Fijado por Quincena
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setEntLote(generarLoteQuincena(entFecha))}
+                        className="text-[10px] text-amber-400 hover:text-amber-300 font-normal underline flex items-center gap-1"
+                        title="Restablecer al lote quincenal por defecto"
+                      >
+                        <Zap className="w-3 h-3 text-amber-400 inline" />
+                        Restablecer Lote
+                      </button>
+                    </label>
+                    <input
+                      type="text"
+                      placeholder={`Ej: ${generarLoteQuincena(entFecha)}`}
+                      value={entLote}
+                      onChange={e => setEntLote(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2.5 text-slate-100 text-sm focus:outline-none focus:border-blue-500 font-mono font-bold text-blue-300"
+                    />
+                    <p className="text-[11px] text-slate-400 mt-1">
+                      Fijado automáticamente según la quincena del mes (Q1: días 01-15 | Q2: días 16-fin de mes).
+                    </p>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 uppercase mb-1.5">
+                      Descripción del Producto / Lote
+                    </label>
+                    <input
+                      type="text"
+                      placeholder="Ej: Caja de empaque reforzada 40x30"
+                      value={entDescripcion}
+                      onChange={e => setEntDescripcion(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2.5 text-slate-100 text-sm focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                </div>
+
+                <div className="bg-slate-900/60 p-4 border border-slate-700/60 rounded-lg space-y-4">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-semibold text-slate-300 uppercase">
+                      Modo de Ingreso de Cantidad
+                    </label>
+                    <div className="flex items-center gap-2 bg-slate-800 p-1 rounded-lg border border-slate-700">
+                      <button
+                        type="button"
+                        onClick={() => setEntModo('unidades')}
+                        className={`text-xs px-3 py-1 rounded font-medium transition ${
+                          entModo === 'unidades' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        Unidades Solas
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setEntModo('paquetes')}
+                        className={`text-xs px-3 py-1 rounded font-medium transition ${
+                          entModo === 'paquetes' ? 'bg-blue-600 text-white' : 'text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        Por Paquetes
+                      </button>
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 uppercase mb-1.5">
+                      {entModo === 'paquetes' ? 'Cantidad de Paquetes' : 'Cantidad Total en Unidades'}
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      placeholder={entModo === 'paquetes' ? 'Ej: 10' : 'Ej: 500'}
+                      value={entCant}
+                      onChange={e => setEntCant(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2.5 text-slate-100 text-lg font-bold focus:outline-none focus:border-blue-500"
+                      required
+                    />
+                  </div>
+
+                  {skuEntradaFinal && entCant && !isNaN(parseInt(entCant)) && (
+                    <div className="text-xs text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 p-2.5 rounded-lg flex items-center justify-between">
+                      <span>Equivalente Total a Cargar:</span>
+                      <span className="font-bold text-sm">
+                        {entModo === 'paquetes'
+                          ? `${parseInt(entCant) * (UN_PQ[skuEntradaFinal] || 50)} Unidades (${entCant} paquetes)`
+                          : `${entCant} Unidades (~${(parseInt(entCant) / (UN_PQ[skuEntradaFinal] || 50)).toFixed(1)} paquetes)`}
+                      </span>
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 uppercase mb-1.5">
+                    Nota u Observación (Opcional)
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Ej: Ingreso por producción lote #12"
+                    value={entNota}
+                    onChange={e => setEntNota(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2.5 text-slate-100 text-sm focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-3 pt-2">
+                  <button
+                    type="submit"
+                    className="flex-1 bg-blue-600 hover:bg-blue-500 text-white font-bold py-3 px-4 rounded-xl shadow-lg shadow-blue-600/25 transition flex items-center justify-center gap-2"
+                  >
+                    <PlusCircle className="w-5 h-5" />
+                    <span>Agregar al Inventario</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const skuSel = skuEntradaFinal || listaSkus[0];
+                      const cantNum = parseInt(entCant || '0');
+                      const unPqVal = UN_PQ[skuSel] || 50;
+                      const totalUnits = entModo === 'paquetes' ? cantNum * unPqVal : cantNum;
+                      const totalPqs = entModo === 'paquetes' ? cantNum : Math.max(1, Math.floor(cantNum / unPqVal));
+                      abrirGeneradorSticker(
+                        skuSel,
+                        entLote,
+                        totalUnits || unPqVal,
+                        totalPqs,
+                        entDescripcion,
+                        entNota
+                      );
+                    }}
+                    className="bg-slate-800 hover:bg-slate-700 text-emerald-400 border border-emerald-500/30 font-bold py-3 px-4 rounded-xl shadow transition flex items-center justify-center gap-2 text-xs min-w-max"
+                    title="Previsualizar e imprimir la etiqueta/sticker de esta carga"
+                  >
+                    <Tag className="w-4 h-4 text-emerald-400" />
+                    <span>Sticker QR de Carga 🏷️</span>
+                  </button>
+                </div>
+              </form>
+            </div>
+
+            {/* VISTA DE STOCK VINCULADA */}
+            <div className="lg:col-span-5 bg-slate-800/60 border border-slate-700/60 rounded-xl p-6 flex flex-col">
+              <h3 className="text-base font-bold text-slate-100 mb-2 flex items-center gap-2">
+                <Box className="w-4 h-4 text-emerald-400" />
+                Resumen de Stock por SKU
+              </h3>
+              <p className="text-xs text-slate-400 mb-4">Stock disponible actualmente en bodega</p>
+
+              <div className="flex-1 overflow-y-auto space-y-2 max-h-[500px] pr-1">
+                {listaSkus.map(sku => {
+                  const cant = stock[sku] || 0;
+                  const unPq = UN_PQ[sku] || 50;
+                  const paq = Math.floor(cant / unPq);
+                  const resto = cant % unPq;
+
+                  return (
+                    <div
+                      key={sku}
+                      className="bg-slate-900/80 border border-slate-700/50 rounded-lg p-3 flex items-center justify-between hover:border-slate-600 transition"
+                    >
+                      <div>
+                        <p className="font-mono font-bold text-slate-100 text-sm">{sku}</p>
+                        <p className="text-xs text-slate-400">
+                          {paq} paq × {unPq} un {resto > 0 && `+ ${resto} un`}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-bold text-emerald-400 text-lg">{cant.toLocaleString()} un</p>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════════
+            TAB 3: REGISTRAR DESPACHO / ENTREGA
+           ════════════════════════════════════════════════════════════════════ */}
+        {activeTab === 'entrega' && (
+          <div className="space-y-6">
+            {/* AVISO / TICKET DE ÚLTIMO DESPACHO */}
+            {ultimoDespachoBanner && (
+              <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 text-emerald-200 shadow-lg">
+                <div className="flex items-start gap-3">
+                  <CheckCircle2 className="w-5 h-5 text-emerald-400 flex-shrink-0 mt-0.5" />
+                  <div>
+                    <p className="font-bold text-sm text-emerald-300">
+                      ¡Entrega Registrada Exitosamente!
+                    </p>
+                    <p className="text-xs text-slate-300 mt-0.5">
+                      Despacho de <strong className="text-white">{ultimoDespachoBanner.mov.cantidad} un</strong> de <strong className="text-white">{ultimoDespachoBanner.mov.sku}</strong> para <strong className="text-white">{ultimoDespachoBanner.mov.destinoONota}</strong>. Stock restante en bodega: <span className="font-bold text-emerald-400">{ultimoDespachoBanner.stockRestante} un</span>.
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 w-full sm:w-auto">
+                  <button
+                    onClick={() => imprimirTicketTransportista(ultimoDespachoBanner.mov, ultimoDespachoBanner.stockRestante)}
+                    className="w-full sm:w-auto bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold px-3.5 py-2 rounded-lg text-xs flex items-center justify-center gap-2 shadow transition"
+                  >
+                    <Printer className="w-4 h-4" />
+                    Imprimir Ticket Transportista (PDF)
+                  </button>
+                  <button
+                    onClick={() => setUltimoDespachoBanner(null)}
+                    className="text-xs text-slate-400 hover:text-slate-200 p-2 rounded-lg hover:bg-slate-800 transition"
+                    title="Cerrar aviso"
+                  >
+                    ✕
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+              {/* FORMULARIO DESPACHO */}
+              <div className="lg:col-span-7 bg-slate-800/60 border border-slate-700/60 rounded-xl p-6">
+                <div className="border-b border-slate-700 pb-4 mb-6 flex items-start justify-between gap-3">
+                  <div>
+                    <h2 className="text-lg font-bold text-slate-100 flex items-center gap-2">
+                      <Truck className="w-5 h-5 text-blue-400" />
+                      Registrar Entrega / Salida de Mercancía
+                    </h2>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Saca mercancía de la bodega para entregas a Chaide Chaide u otros clientes. Rebaja el stock automáticamente.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQrScannerTargetTab('entrega');
+                      setQrScannerModalOpen(true);
+                    }}
+                    className="bg-blue-600 hover:bg-blue-500 text-white border border-blue-400/40 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition flex-shrink-0 shadow-md shadow-blue-600/20"
+                    title="Escanear código QR / Barras con la cámara"
+                  >
+                    <QrCode className="w-3.5 h-3.5" />
+                    <span>📷 Escanear QR</span>
+                  </button>
+                </div>
+
+                <form onSubmit={handleRegistrarEntrega} className="space-y-5">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 uppercase mb-1.5">
+                        Fecha de Despacho
+                      </label>
+                      <input
+                        type="date"
+                        value={salFecha}
+                        onChange={e => setSalFecha(e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2.5 text-slate-100 text-sm focus:outline-none focus:border-blue-500"
+                        required
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1.5">
+                        <label className="block text-xs font-semibold text-slate-300 uppercase">
+                          Seleccionar SKU a Entregar
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setQrScannerTargetTab('entrega');
+                            setQrScannerModalOpen(true);
+                          }}
+                          className="text-[11px] bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 hover:text-blue-300 border border-blue-500/30 px-2 py-0.5 rounded-md transition flex items-center gap-1 font-semibold"
+                          title="Escanear código QR o de barras con la cámara"
+                        >
+                          <QrCode className="w-3 h-3 text-blue-400" />
+                          <span>Escáner</span>
+                        </button>
+                      </div>
+                      <select
+                        value={salSku}
+                        onChange={e => setSalSku(e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2.5 text-slate-100 text-sm focus:outline-none focus:border-blue-500"
+                        required
+                      >
+                        <option value="">-- Selecciona SKU --</option>
+                        {listaSkus.map(s => {
+                          const cant = stock[s] || 0;
+                          return (
+                            <option key={s} value={s} disabled={cant <= 0}>
+                              {s} {cant <= 0 ? '(Agotado)' : `(Disponible: ${cant} un)`}
+                            </option>
+                          );
+                        })}
+                      </select>
+                    </div>
+                  </div>
+
+                  {salSku && (
+                    <div className="bg-slate-900/60 border border-slate-700/60 rounded-lg p-3 flex items-center justify-between text-xs">
+                      <span className="text-slate-400">Stock disponible para <strong className="text-slate-200">{salSku}</strong>:</span>
+                      <span className="font-bold text-emerald-400 text-sm">{stockDisponible} unidades</span>
+                    </div>
+                  )}
+
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-300 uppercase mb-1.5">
+                      Cantidad a Despachar (Unidades)
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      max={stockDisponible || undefined}
+                      placeholder="Ej: 200"
+                      value={salCant}
+                      onChange={e => setSalCant(e.target.value)}
+                      className="w-full bg-slate-950 border border-slate-700 rounded-lg px-3.5 py-2.5 text-slate-100 text-lg font-bold focus:outline-none focus:border-blue-500"
+                      required
+                    />
+                    {salSku && parseInt(salCant, 10) > stockDisponible && (
+                      <p className="text-xs text-red-400 mt-1 font-medium">
+                        ⚠️ Excede el disponible actual ({stockDisponible} un)
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 uppercase mb-1.5">
+                        Destino / Cliente
+                      </label>
+                      <select
+                        value={salDestino}
+                        onChange={e => setSalDestino(e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2.5 text-slate-100 text-sm focus:outline-none focus:border-blue-500"
+                        required
+                      >
+                        {DESTINOS_POPULARES.map(d => (
+                          <option key={d} value={d}>
+                            {d}
+                          </option>
+                        ))}
+                        <option value="OTRO">Otro Destino</option>
+                      </select>
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-300 uppercase mb-1.5">
+                        N° Guía / Documento (Opcional)
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Ej: G-10293"
+                        value={salDoc}
+                        onChange={e => setSalDoc(e.target.value)}
+                        className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2.5 text-slate-100 text-sm focus:outline-none focus:border-blue-500"
+                      />
+                    </div>
+                  </div>
+
+                  {salDestino === 'OTRO' && (
+                    <div>
+                      <label className="block text-xs font-semibold text-amber-300 uppercase mb-1.5">
+                        Nombre de Cliente o Destino Personalizado
+                      </label>
+                      <input
+                        type="text"
+                        placeholder="Ej: Distribuidora El Sol"
+                        value={salDestinoCustom}
+                        onChange={e => setSalDestinoCustom(e.target.value)}
+                        className="w-full bg-slate-900 border border-amber-500/50 rounded-lg px-3.5 py-2.5 text-slate-100 text-sm focus:outline-none focus:border-amber-400"
+                        required
+                      />
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={!salSku || !salCant || parseInt(salCant, 10) > stockDisponible}
+                    className="w-full bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-500 text-white font-bold py-3 px-4 rounded-xl shadow-lg shadow-blue-600/25 transition flex items-center justify-center gap-2"
+                  >
+                    <Truck className="w-5 h-5" />
+                    Registrar Entrega y Rebajar Stock
+                  </button>
+                </form>
+              </div>
+
+              {/* HISTORIAL RÁPIDO DE ENTREGAS HOY */}
+              <div className="lg:col-span-5 bg-slate-800/60 border border-slate-700/60 rounded-xl p-6">
+                <h3 className="text-base font-bold text-slate-100 mb-2 flex items-center gap-2">
+                  <Truck className="w-4 h-4 text-blue-400" />
+                  Despachos Realizados Hoy
+                </h3>
+                <p className="text-xs text-slate-400 mb-4">Registro de salidas confirmadas para la fecha actual</p>
+
+                <div className="space-y-3 max-h-[450px] overflow-y-auto pr-1">
+                  {movimientos.filter(m => m.tipo === 'salida' && m.fecha === hoy()).length === 0 ? (
+                    <p className="text-xs text-slate-500 text-center py-12">No hay despachos registrados el día de hoy</p>
+                  ) : (
+                    movimientos
+                      .filter(m => m.tipo === 'salida' && m.fecha === hoy())
+                      .map(m => (
+                        <div key={m.id} className="bg-slate-900/80 border border-slate-700/50 rounded-lg p-3 space-y-2">
+                          <div className="flex items-center justify-between">
+                            <span className="font-mono font-bold text-slate-100 text-sm">{m.sku}</span>
+                            <span className="text-xs text-slate-400">{m.hora}</span>
+                          </div>
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-slate-300">Destino: {m.destinoONota}</span>
+                            <span className="font-bold text-blue-400">{m.cantidad} un</span>
+                          </div>
+                          <div className="flex items-center justify-between pt-1 border-t border-slate-800">
+                            <span className="text-[11px] text-slate-500">{m.documento ? `Doc: ${m.documento}` : 'Sin guía'}</span>
+                            <button
+                              onClick={() => imprimirTicketTransportista(m)}
+                              className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-400 hover:text-blue-300 bg-blue-500/10 hover:bg-blue-500/20 px-2 py-0.5 rounded transition border border-blue-500/20"
+                            >
+                              <Printer className="w-3 h-3" />
+                              Imprimir Ticket
+                            </button>
+                          </div>
+                        </div>
+                      ))
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════════
+            TAB 4: HISTÓRICO COMPLETO Y REPORTES
+           ════════════════════════════════════════════════════════════════════ */}
+        {activeTab === 'historico' && (
+          <div className="space-y-6">
+            {/* FILTROS Y ACCIONES DE EXPORTACIÓN */}
+            <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-5 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-700/60 pb-4">
+                <div>
+                  <h2 className="text-base font-bold text-slate-100 flex items-center gap-2">
+                    <ListFilter className="w-5 h-5 text-blue-400" />
+                    Histórico de Entradas y Entregas
+                  </h2>
+                  <p className="text-xs text-slate-400">Filtra y exporta todos los movimientos de inventario registrados</p>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={exportarCSV}
+                    className="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold px-3.5 py-2 rounded-lg transition flex items-center gap-1.5 shadow"
+                  >
+                    <FileSpreadsheet className="w-4 h-4" />
+                    Exportar CSV
+                  </button>
+
+                  <button
+                    onClick={exportarPDF}
+                    className="bg-red-600 hover:bg-red-500 text-white text-xs font-bold px-3.5 py-2 rounded-lg transition flex items-center gap-1.5 shadow"
+                  >
+                    <FileText className="w-4 h-4" />
+                    Exportar PDF
+                  </button>
+                </div>
+              </div>
+
+              {/* BARRA DE FILTROS */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+                <div>
+                  <label className="block text-[11px] uppercase font-semibold text-slate-400 mb-1">
+                    Buscar por SKU / Nota
+                  </label>
+                  <div className="relative">
+                    <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-3" />
+                    <input
+                      type="text"
+                      placeholder="Buscar..."
+                      value={filtroBusqueda}
+                      onChange={e => setFiltroBusqueda(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-lg pl-8 pr-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] uppercase font-semibold text-slate-400 mb-1">
+                    SKU
+                  </label>
+                  <select
+                    value={filtroSku}
+                    onChange={e => setFiltroSku(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                  >
+                    <option value="">Todos los SKUs</option>
+                    {listaSkus.map(s => (
+                      <option key={s} value={s}>{s}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] uppercase font-semibold text-slate-400 mb-1">
+                    Tipo
+                  </label>
+                  <select
+                    value={filtroTipo}
+                    onChange={e => setFiltroTipo(e.target.value as any)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                  >
+                    <option value="todos">Entradas y Salidas</option>
+                    <option value="entrada">Solo Entradas (Carga)</option>
+                    <option value="salida">Solo Salidas (Entregas)</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[11px] uppercase font-semibold text-slate-400 mb-1">
+                    Desde
+                  </label>
+                  <input
+                    type="date"
+                    value={filtroFechaDesde}
+                    onChange={e => setFiltroFechaDesde(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[11px] uppercase font-semibold text-slate-400 mb-1">
+                    Hasta
+                  </label>
+                  <input
+                    type="date"
+                    value={filtroFechaHasta}
+                    onChange={e => setFiltroFechaHasta(e.target.value)}
+                    className="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* LISTADO DE MOVIMIENTOS */}
+            <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-4 sm:p-5">
+              {movimientosFiltrados.length === 0 ? (
+                <div className="text-center py-16 text-slate-500 space-y-2">
+                  <Info className="w-8 h-8 mx-auto text-slate-600" />
+                  <p className="text-sm font-medium">No se encontraron movimientos registrados con los filtros seleccionados</p>
+                </div>
+              ) : (
+                <>
+                  {/* VISTA MÓVIL: TARJETAS EXPANSIBLES Y LEGIBLES */}
+                  <div className="block md:hidden space-y-3">
+                    {movimientosFiltrados.map(m => {
+                      const isExpanded = !!expandedMovs[m.id];
+                      return (
+                        <div
+                          key={m.id}
+                          className="bg-slate-900/90 border border-slate-700/70 rounded-xl p-3.5 space-y-2.5 transition shadow-sm hover:border-slate-600"
+                        >
+                          {/* Cabecera principal siempre visible */}
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              {m.tipo === 'entrada' ? (
+                                <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                                  <ArrowDownRight className="w-3 h-3" />
+                                  Entrada
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                                  <Truck className="w-3 h-3" />
+                                  Entrega
+                                </span>
+                              )}
+                              <span className="font-mono font-bold text-slate-100 text-sm">{m.sku}</span>
+                            </div>
+
+                            <div className="flex items-center gap-2">
+                              <span className={`font-bold text-sm ${m.tipo === 'entrada' ? 'text-amber-400' : 'text-blue-400'}`}>
+                                {m.tipo === 'entrada' ? '+' : '-'}{m.cantidad.toLocaleString()} un
+                              </span>
+                              <button
+                                onClick={() => toggleExpandMov(m.id)}
+                                className="p-1.5 text-slate-400 hover:text-slate-100 bg-slate-800/80 hover:bg-slate-800 rounded-lg transition"
+                                title={isExpanded ? "Ocultar detalles" : "Ver detalles"}
+                              >
+                                {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Resumen secundario */}
+                          <div className="flex items-center justify-between text-xs text-slate-400 pt-1 border-t border-slate-800">
+                            <span>{m.fecha} • {m.hora}</span>
+                            <span className="truncate max-w-[170px] text-slate-300 font-medium text-right">{m.destinoONota}</span>
+                          </div>
+
+                          {/* Detalles desplegables */}
+                          {isExpanded && (
+                            <div className="mt-2 pt-3 border-t border-slate-800/80 space-y-2.5 text-xs bg-slate-950/70 p-3 rounded-lg">
+                              <div className="grid grid-cols-2 gap-2 text-slate-300">
+                                <div>
+                                  <span className="text-slate-500 block text-[10px] uppercase font-semibold">Fecha y Hora</span>
+                                  <span className="font-medium">{m.fecha} a las {m.hora}</span>
+                                </div>
+                                <div>
+                                  <span className="text-slate-500 block text-[10px] uppercase font-semibold">Equivalente</span>
+                                  <span className="font-medium">
+                                    ~{Math.floor(m.cantidad / (UN_PQ[m.sku] || 50))} paquetes
+                                  </span>
+                                </div>
+                                <div className="col-span-2">
+                                  <span className="text-slate-500 block text-[10px] uppercase font-semibold">Destino / Nota</span>
+                                  <span className="font-medium text-slate-200">{m.destinoONota}</span>
+                                </div>
+                                {m.documento && (
+                                  <div className="col-span-2">
+                                    <span className="text-slate-500 block text-[10px] uppercase font-semibold">Guía / Documento</span>
+                                    <span className="font-mono text-slate-300">{m.documento}</span>
+                                  </div>
+                                )}
+                              </div>
+
+                              <div className="pt-2 flex items-center justify-between gap-2 border-t border-slate-800">
+                                <div className="flex items-center gap-1.5">
+                                  {m.tipo === 'salida' && (
+                                    <button
+                                      onClick={() => imprimirTicketTransportista(m)}
+                                      className="flex items-center gap-1.5 text-xs text-blue-400 bg-blue-500/10 hover:bg-blue-500/20 border border-blue-500/30 px-2.5 py-1.5 rounded-lg transition font-medium"
+                                    >
+                                      <Printer className="w-3.5 h-3.5" />
+                                      Ticket
+                                    </button>
+                                  )}
+                                  <button
+                                    onClick={() => abrirGeneradorSticker(m.sku, m.lote, m.cantidad, undefined, m.descripcion, m.documento)}
+                                    className="flex items-center gap-1.5 text-xs text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 px-2.5 py-1.5 rounded-lg transition font-medium"
+                                    title="Imprimir Sticker QR de este registro"
+                                  >
+                                    <QrCode className="w-3.5 h-3.5" />
+                                    Sticker QR
+                                  </button>
+                                </div>
+                                <button
+                                  onClick={() => handleEliminarMovimiento(m)}
+                                  className="flex items-center gap-1.5 text-xs text-red-400 bg-red-500/10 hover:bg-red-500/20 border border-red-500/30 px-2.5 py-1.5 rounded-lg transition font-medium"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                  Revertir
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* VISTA ESCRITORIO: TABLA COMPLETA CON DESPLAZAMIENTO */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-sm text-left">
+                      <thead className="text-xs uppercase bg-slate-900/60 text-slate-400 border-b border-slate-700">
+                        <tr>
+                          <th className="py-3 px-3">Fecha / Hora</th>
+                          <th className="py-3 px-3">Tipo</th>
+                          <th className="py-3 px-3">SKU</th>
+                          <th className="py-3 px-3 text-right">Cantidad</th>
+                          <th className="py-3 px-3">Destino / Nota</th>
+                          <th className="py-3 px-3">Documento</th>
+                          <th className="py-3 px-3 text-center">Acción</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-700/50 text-slate-200">
+                        {movimientosFiltrados.map(m => (
+                          <tr key={m.id} className="hover:bg-slate-700/30 transition">
+                            <td className="py-2.5 px-3 text-xs text-slate-300">
+                              {m.fecha} <span className="text-slate-500">{m.hora}</span>
+                            </td>
+                            <td className="py-2.5 px-3">
+                              {m.tipo === 'entrada' ? (
+                                <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                                  <ArrowDownRight className="w-3 h-3" />
+                                  Entrada
+                                </span>
+                              ) : (
+                                <span className="inline-flex items-center gap-1 text-xs px-2 py-0.5 rounded font-semibold bg-blue-500/10 text-blue-400 border border-blue-500/20">
+                                  <Truck className="w-3 h-3" />
+                                  Entrega
+                                </span>
+                              )}
+                            </td>
+                            <td className="py-2.5 px-3 font-mono font-bold text-slate-100">
+                              <div>{m.sku}</div>
+                              {m.lote && (
+                                <span className="text-[10px] bg-amber-500/10 text-amber-300 px-1.5 py-0.5 rounded border border-amber-500/20 font-sans font-normal block w-max mt-0.5">
+                                  Lote: #{m.lote}
+                                </span>
+                              )}
+                            </td>
+                            <td className={`py-2.5 px-3 text-right font-bold text-sm ${m.tipo === 'entrada' ? 'text-amber-400' : 'text-blue-400'}`}>
+                              {m.tipo === 'entrada' ? '+' : '-'}{m.cantidad.toLocaleString()} un
+                            </td>
+                            <td className="py-2.5 px-3 text-xs text-slate-300 max-w-xs truncate">
+                              {m.destinoONota}
+                              {m.descripcion && <span className="text-slate-500 text-[11px] block">{m.descripcion}</span>}
+                            </td>
+                            <td className="py-2.5 px-3 text-xs text-slate-400 font-mono">
+                              {m.documento || '—'}
+                            </td>
+                            <td className="py-2.5 px-3 text-center">
+                              <div className="flex items-center justify-center gap-1">
+                                {m.tipo === 'salida' && (
+                                  <button
+                                    onClick={() => imprimirTicketTransportista(m)}
+                                    title="Imprimir ticket para transportista"
+                                    className="p-1.5 text-blue-400 hover:text-blue-300 hover:bg-blue-500/10 rounded transition"
+                                  >
+                                    <Printer className="w-4 h-4" />
+                                  </button>
+                                )}
+                                <button
+                                  onClick={() => abrirGeneradorSticker(m.sku, m.lote, m.cantidad, undefined, m.descripcion, m.documento)}
+                                  title="Imprimir Sticker QR para este registro"
+                                  className="p-1.5 text-emerald-400 hover:text-emerald-300 hover:bg-emerald-500/10 rounded transition"
+                                >
+                                  <QrCode className="w-4 h-4" />
+                                </button>
+                                <button
+                                  onClick={() => handleEliminarMovimiento(m)}
+                                  title="Revertir este movimiento"
+                                  className="p-1.5 text-slate-400 hover:text-red-400 hover:bg-red-500/10 rounded transition"
+                                >
+                                  <RotateCcw className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* ════════════════════════════════════════════════════════════════════
+            TAB 5: EFICIENCIA DE DESPACHO & ROTACIÓN DE LOTES
+           ════════════════════════════════════════════════════════════════════ */}
+        {activeTab === 'eficiencia' && (
+          <div className="space-y-8">
+            {/* ENCABEZADO Y CONTEXTO DE EFICIENCIA */}
+            <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border border-slate-700/80 rounded-2xl p-6 shadow-xl relative overflow-hidden">
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+                <div>
+                  <div className="flex items-center gap-2 mb-2">
+                    <span className="bg-amber-500/10 text-amber-400 border border-amber-500/30 text-xs font-bold px-2.5 py-1 rounded-lg flex items-center gap-1.5 uppercase tracking-wider">
+                      <Zap className="w-3.5 h-3.5" />
+                      Análisis Logístico Trifoglio
+                    </span>
+                    <span className="bg-blue-500/10 text-blue-400 border border-blue-500/30 text-xs font-semibold px-2.5 py-1 rounded-lg">
+                      {datosEficienciaDespacho.totalAnalizados} Lotes / Movimientos Medidos
+                    </span>
+                  </div>
+                  <h2 className="text-xl font-extrabold text-slate-100 flex items-center gap-2">
+                    <Clock className="w-6 h-6 text-amber-400" />
+                    Eficiencia de Despacho & Permanencia en Bodega
+                  </h2>
+                  <p className="text-xs text-slate-400 mt-1 max-w-3xl">
+                    Análisis exacto del tiempo transcurrido entre el registro de <strong>Entrada de un Lote</strong> y su posterior <strong>Salida / Despacho</strong>. Mide cuellos de botella y la agilidad de rotación por SKU.
+                  </p>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+                  <div className="flex items-center gap-3 bg-slate-950/80 border border-slate-800 p-3 rounded-xl">
+                    <div className="text-center px-3 border-r border-slate-800">
+                      <span className="text-[10px] uppercase font-bold text-slate-500 block">Promedio Global</span>
+                      <span className="font-mono font-bold text-amber-400 text-base">{datosEficienciaDespacho.promedioGlobalDias} días</span>
+                    </div>
+                    <div className="text-center px-3">
+                      <span className="text-[10px] uppercase font-bold text-slate-500 block">Equivalente</span>
+                      <span className="font-mono font-bold text-blue-400 text-base">~{datosEficienciaDespacho.promedioGlobalHoras} hrs</span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={exportarReporteEficienciaPDF}
+                    className="bg-red-600 hover:bg-red-500 text-white font-bold text-xs px-4 py-3 rounded-xl transition flex items-center justify-center gap-2 shadow-lg shadow-red-600/25 active:scale-95"
+                    title="Descargar Reporte PDF con tiempos por lote y gráfico comparativo"
+                  >
+                    <FileText className="w-4 h-4" />
+                    <span>Exportar Reporte de Eficiencia (PDF)</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* TARJETAS KPI DE EFICIENCIA */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-5 relative overflow-hidden">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <p className="text-xs font-semibold uppercase text-slate-400">Tiempo Promedio Global</p>
+                    <h3 className="text-3xl font-extrabold text-amber-400 mt-2 font-mono">
+                      {datosEficienciaDespacho.promedioGlobalDias} <span className="text-sm text-slate-300 font-sans">días</span>
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-1">~{datosEficienciaDespacho.promedioGlobalHoras} horas transcurridas en bodega</p>
+                  </div>
+                  <div className="p-3 bg-amber-500/10 text-amber-400 rounded-lg border border-amber-500/20">
+                    <Clock className="w-6 h-6" />
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-5 relative overflow-hidden">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <p className="text-xs font-semibold uppercase text-slate-400">Despacho Más Rápido</p>
+                    <h3 className="text-2xl font-extrabold text-emerald-400 mt-2 font-mono truncate max-w-[170px]">
+                      {datosEficienciaDespacho.masRapido?.sku || 'N/A'}
+                    </h3>
+                    <p className="text-xs text-emerald-300/80 mt-1 font-medium">
+                      🚀 {datosEficienciaDespacho.masRapido?.diasPromedio} días (~{datosEficienciaDespacho.masRapido?.horasPromedio} hrs)
+                    </p>
+                  </div>
+                  <div className="p-3 bg-emerald-500/10 text-emerald-400 rounded-lg border border-emerald-500/20">
+                    <Zap className="w-6 h-6" />
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-5 relative overflow-hidden">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <p className="text-xs font-semibold uppercase text-slate-400">Mayor Permanencia</p>
+                    <h3 className="text-2xl font-extrabold text-red-400 mt-2 font-mono truncate max-w-[170px]">
+                      {datosEficienciaDespacho.masLento?.sku || 'N/A'}
+                    </h3>
+                    <p className="text-xs text-red-300/80 mt-1 font-medium">
+                      ⏳ {datosEficienciaDespacho.masLento?.diasPromedio} días (~{datosEficienciaDespacho.masLento?.horasPromedio} hrs)
+                    </p>
+                  </div>
+                  <div className="p-3 bg-red-500/10 text-red-400 rounded-lg border border-red-500/20">
+                    <Timer className="w-6 h-6" />
+                  </div>
+                </div>
+              </div>
+
+              <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-5 relative overflow-hidden">
+                <div className="flex justify-between items-start">
+                  <div>
+                    <p className="text-xs font-semibold uppercase text-slate-400">Cumplimiento Meta (≤3d)</p>
+                    <h3 className="text-3xl font-extrabold text-blue-400 mt-2 font-mono">
+                      {datosEficienciaDespacho.pctEficiencia}%
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-1">de SKUs se despachan dentro del objetivo</p>
+                  </div>
+                  <div className="p-3 bg-blue-500/10 text-blue-400 rounded-lg border border-blue-500/20">
+                    <CheckCircle2 className="w-6 h-6" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* GRÁFICO DE BARRAS COMPARATIVO */}
+            <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-6 space-y-6">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-700/60 pb-4">
+                <div>
+                  <h3 className="text-base font-bold text-slate-100 flex items-center gap-2">
+                    <BarChart2 className="w-5 h-5 text-amber-400" />
+                    Gráfico Comparativo: Tiempo Promedio de Despacho por SKU (Días)
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Comparación directa del tiempo real de permanencia de cada SKU frente a la meta y permanencia máxima.
+                  </p>
+                </div>
+
+                {/* SELECTOR DE MODO COMPARATIVO */}
+                <div className="flex items-center gap-1.5 p-1 bg-slate-900 border border-slate-700 rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => setModoGraficoEficiencia('meta')}
+                    className={`px-3 py-1.5 text-xs font-bold rounded-lg transition ${
+                      modoGraficoEficiencia === 'meta'
+                        ? 'bg-blue-600 text-white shadow-md'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Vs. Meta Estándar (3 Días)
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setModoGraficoEficiencia('maximo')}
+                    className={`px-3 py-1.5 text-xs font-bold rounded-lg transition ${
+                      modoGraficoEficiencia === 'maximo'
+                        ? 'bg-amber-600 text-white shadow-md'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    Vs. Permanencia Máxima
+                  </button>
+                </div>
+              </div>
+
+              {/* CONTENEDOR DEL GRÁFICO RECHARTS */}
+              <div className="h-80 w-full pt-2">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart data={datosEficienciaDespacho.chartData} margin={{ top: 10, right: 10, left: -10, bottom: 25 }}>
+                    <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                    <XAxis
+                      dataKey="sku"
+                      tick={{ fill: '#94a3b8', fontSize: 10 }}
+                      angle={-25}
+                      textAnchor="end"
+                    />
+                    <YAxis
+                      tick={{ fill: '#94a3b8', fontSize: 11 }}
+                      unit=" d"
+                    />
+                    <Tooltip
+                      content={({ active, payload, label }) => {
+                        if (active && payload && payload.length) {
+                          const data = payload[0].payload;
+                          return (
+                            <div className="bg-slate-950 border border-slate-700 p-3 rounded-xl shadow-2xl space-y-1.5 text-xs text-slate-100 min-w-[200px]">
+                              <p className="font-mono font-bold text-amber-400 text-sm pb-1 border-b border-slate-800">
+                                SKU: {label}
+                              </p>
+                              <div className="flex justify-between gap-4 text-slate-300">
+                                <span>Tiempo Promedio:</span>
+                                <span className="font-mono font-bold text-blue-400">{data.diasPromedio} días</span>
+                              </div>
+                              <div className="flex justify-between gap-4 text-slate-400 text-[11px]">
+                                <span>Equivalente Horas:</span>
+                                <span className="font-mono">{data.horasPromedio} hrs</span>
+                              </div>
+                              <div className="flex justify-between gap-4 text-slate-300">
+                                <span>Meta Estándar:</span>
+                                <span className="font-mono font-bold text-emerald-400">3.0 días</span>
+                              </div>
+                              <div className="flex justify-between gap-4 text-slate-300">
+                                <span>Permanencia Máxima:</span>
+                                <span className="font-mono font-bold text-amber-400">{data.diasMaximo} días</span>
+                              </div>
+                              <div className="pt-1 border-t border-slate-800 flex justify-between text-[11px] text-slate-400">
+                                <span>Total Despachado:</span>
+                                <span className="font-bold text-slate-200">{data.totalDespachado.toLocaleString()} un</span>
+                              </div>
+                            </div>
+                          );
+                        }
+                        return null;
+                      }}
+                    />
+                    <Legend
+                      verticalAlign="top"
+                      height={36}
+                      wrapperStyle={{ color: '#cbd5e1', fontSize: '12px' }}
+                    />
+                    <Bar
+                      dataKey="diasPromedio"
+                      name="Tiempo Promedio Real (Días)"
+                      fill="#3b82f6"
+                      radius={[4, 4, 0, 0]}
+                    />
+                    {modoGraficoEficiencia === 'meta' ? (
+                      <Bar
+                        dataKey="metaDias"
+                        name="Meta Recomendada (3.0 Días)"
+                        fill="#10b981"
+                        radius={[4, 4, 0, 0]}
+                      />
+                    ) : (
+                      <Bar
+                        dataKey="diasMaximo"
+                        name="Permanencia Máxima Registrada (Días)"
+                        fill="#f59e0b"
+                        radius={[4, 4, 0, 0]}
+                      />
+                    )}
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+
+              {/* LEYENDA Y EXPLICACIÓN METODOLÓGICA */}
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 text-xs">
+                <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-200 flex items-center gap-2.5">
+                  <span className="w-3 h-3 rounded-full bg-emerald-500 flex-shrink-0" />
+                  <div>
+                    <span className="font-bold block">Alta Eficiencia (≤ 3 Días):</span>
+                    <span className="text-[11px] text-emerald-300/80">Lotes despachados dentro de la meta óptima de rotación.</span>
+                  </div>
+                </div>
+
+                <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-amber-200 flex items-center gap-2.5">
+                  <span className="w-3 h-3 rounded-full bg-amber-500 flex-shrink-0" />
+                  <div>
+                    <span className="font-bold block">Rotación Moderada (3.1 - 7 Días):</span>
+                    <span className="text-[11px] text-amber-300/80">Tiempo de espera aceptable para producción estándar.</span>
+                  </div>
+                </div>
+
+                <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-200 flex items-center gap-2.5">
+                  <span className="w-3 h-3 rounded-full bg-red-500 flex-shrink-0" />
+                  <div>
+                    <span className="font-bold block">Permanencia Lenta (&gt; 7 Días):</span>
+                    <span className="text-[11px] text-red-300/80">Alerta de posible sobrestock o estancamiento de lote.</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* TABLA DE ANÁLISIS DETALLADO POR LOTE */}
+            <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-6 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-700/60 pb-4">
+                <div>
+                  <h3 className="text-base font-bold text-slate-100 flex items-center gap-2">
+                    <ListFilter className="w-5 h-5 text-blue-400" />
+                    Detalle de Tiempos por Lote y Operación de Despacho
+                  </h3>
+                  <p className="text-xs text-slate-400">
+                    Registro individual de cada ciclo de inventario medido (Fecha Entrada ➔ Fecha Salida).
+                  </p>
+                </div>
+
+                <div className="flex flex-col sm:flex-row items-center gap-2 w-full sm:w-auto">
+                  <button
+                    type="button"
+                    onClick={exportarReporteEficienciaPDF}
+                    className="w-full sm:w-auto bg-red-600/90 hover:bg-red-600 text-white font-bold text-xs px-3.5 py-2.5 rounded-xl transition flex items-center justify-center gap-1.5 shadow-md active:scale-95 min-w-max"
+                    title="Exportar Reporte de Eficiencia en PDF"
+                  >
+                    <FileText className="w-3.5 h-3.5" />
+                    <span>Exportar PDF</span>
+                  </button>
+
+                  <div className="relative w-full sm:w-64">
+                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
+                      <Search className="w-4 h-4" />
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Filtrar SKU o Lote..."
+                      value={filtroEficienciaSku}
+                      onChange={e => setFiltroEficienciaSku(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-sm text-left">
+                  <thead className="text-xs uppercase bg-slate-900/80 text-slate-400 border-b border-slate-700">
+                    <tr>
+                      <th className="py-3 px-3">SKU / Empaque</th>
+                      <th className="py-3 px-3">Número de Lote</th>
+                      <th className="py-3 px-3">Fecha Entrada</th>
+                      <th className="py-3 px-3">Fecha Despacho</th>
+                      <th className="py-3 px-3 text-right">Tiempo Transcurrido</th>
+                      <th className="py-3 px-3 text-right">Cantidad Despachada</th>
+                      <th className="py-3 px-3 text-center">Evaluación Rotación</th>
+                      <th className="py-3 px-3 text-center">Etiqueta QR</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-700/50 text-slate-200">
+                    {datosEficienciaDespacho.detallesLotes
+                      .filter(d => {
+                        if (!filtroEficienciaSku) return true;
+                        const q = filtroEficienciaSku.toLowerCase();
+                        return (
+                          d.sku.toLowerCase().includes(q) ||
+                          d.lote.toLowerCase().includes(q) ||
+                          (d.descripcion && d.descripcion.toLowerCase().includes(q))
+                        );
+                      })
+                      .map((d, idx) => (
+                        <tr key={`${d.id}-${idx}`} className="hover:bg-slate-700/30 transition">
+                          <td className="py-2.5 px-3 font-mono font-bold text-slate-100">
+                            {d.sku}
+                            {d.descripcion && (
+                              <span className="text-[11px] text-slate-400 block font-sans font-normal truncate max-w-[200px]">
+                                {d.descripcion}
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 font-mono text-xs font-semibold text-amber-300">
+                            #{d.lote}
+                          </td>
+                          <td className="py-2.5 px-3 text-xs text-slate-300">{d.fechaEntrada}</td>
+                          <td className="py-2.5 px-3 text-xs text-slate-300">{d.fechaSalida}</td>
+                          <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-100">
+                            {d.diasTranscurridos} días
+                            <span className="text-[11px] text-slate-400 block font-normal font-sans">
+                              (~{d.horasTranscurridas} hrs)
+                            </span>
+                          </td>
+                          <td className="py-2.5 px-3 text-right font-bold text-blue-400">
+                            {d.cantidadDespachada.toLocaleString()} un
+                          </td>
+                          <td className="py-2.5 px-3 text-center">
+                            {d.estadoEficiencia === 'Excelente' && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                                🚀 Rápida (≤3d)
+                              </span>
+                            )}
+                            {d.estadoEficiencia === 'Aceptable' && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                                ⚖️ Moderada
+                              </span>
+                            )}
+                            {d.estadoEficiencia === 'Lento' && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-500/10 text-red-400 border border-red-500/20">
+                                ⏳ Lenta (&gt;7d)
+                              </span>
+                            )}
+                          </td>
+                          <td className="py-2.5 px-3 text-center">
+                            <button
+                              type="button"
+                              onClick={() => abrirGeneradorSticker(d.sku, d.lote, d.cantidadDespachada, undefined, d.descripcion)}
+                              className="p-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition"
+                              title={`Imprimir sticker QR para SKU ${d.sku} Lote #${d.lote}`}
+                            >
+                              <QrCode className="w-3.5 h-3.5" />
+                              <span>Sticker</span>
+                            </button>
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* ════════════════ MODAL RESOLUCIÓN DE DUPLICADOS (LOTE / DESCRIPCIÓN) ════════════════ */}
+        {dupModalData && (
+          <div className="fixed inset-0 bg-black/80 backdrop-blur-md z-50 flex items-center justify-center p-4">
+            <motion.div
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              className="bg-slate-900 border border-amber-500/40 w-full max-w-lg rounded-2xl p-6 shadow-2xl space-y-5 text-left relative"
+            >
+              <div className="flex items-start gap-3 border-b border-slate-800 pb-4">
+                <div className="p-3 bg-amber-500/20 text-amber-400 rounded-xl border border-amber-500/30 flex-shrink-0">
+                  <AlertTriangle className="w-6 h-6" />
+                </div>
+                <div>
+                  <h3 className="text-base font-bold text-slate-100">
+                    ⚠️ SKU / Lote Duplicado Detectado
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    El sistema detectó que el número de lote o la descripción ingresada ya existen para este SKU en el inventario.
+                  </p>
+                </div>
+              </div>
+
+              <div className="bg-slate-950/80 border border-slate-800 rounded-xl p-4 space-y-3 text-xs">
+                <div className="grid grid-cols-2 gap-2 pb-2 border-b border-slate-800">
+                  <div>
+                    <span className="text-slate-500 block uppercase text-[10px] font-bold">SKU / Empaque:</span>
+                    <span className="font-mono font-bold text-slate-100 text-sm">{dupModalData.sku}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block uppercase text-[10px] font-bold">Stock Actual Bodega:</span>
+                    <span className="font-bold text-emerald-400 text-sm">{(stock[dupModalData.sku] || 0).toLocaleString()} un</span>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <span className="text-slate-500 block uppercase text-[10px] font-bold">Número de Lote Detectado:</span>
+                    <span className="font-mono font-semibold text-amber-300">{dupModalData.lote}</span>
+                  </div>
+                  <div>
+                    <span className="text-slate-500 block uppercase text-[10px] font-bold">Cantidad a Ingresar:</span>
+                    <span className="font-bold text-blue-400">{dupModalData.unidadesTotales.toLocaleString()} un ({dupModalData.paquetesCalc} paq)</span>
+                  </div>
+                </div>
+
+                {dupModalData.descripcion && (
+                  <div>
+                    <span className="text-slate-500 block uppercase text-[10px] font-bold">Descripción / Especificación:</span>
+                    <span className="text-slate-200">{dupModalData.descripcion}</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-xs text-amber-200">
+                <p className="font-semibold mb-1">¿Cómo deseas registrar este ingreso de stock?</p>
+                <p className="text-[11px] text-slate-300">
+                  Elige <strong>Sumar al Lote Existente</strong> para acumular las unidades en el lote detectado, o <strong>Crear Lote Nuevo</strong> para generar un registro independiente.
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={handleConfirmarSumarLote}
+                  className="flex-1 bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-2.5 px-3.5 rounded-xl text-xs transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-600/20"
+                >
+                  <PlusCircle className="w-4 h-4" />
+                  <span>Sumar al Lote Existente</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleConfirmarCrearLoteNuevo}
+                  className="flex-1 bg-blue-600 hover:bg-blue-500 text-white font-bold py-2.5 px-3.5 rounded-xl text-xs transition flex items-center justify-center gap-2 shadow-lg shadow-blue-600/20"
+                >
+                  <Layers className="w-4 h-4" />
+                  <span>Crear Lote Nuevo</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setDupModalData(null)}
+                  className="px-3.5 py-2.5 bg-slate-800 hover:bg-slate-700 text-slate-300 font-semibold rounded-xl text-xs transition"
+                >
+                  Cancelar
+                </button>
+              </div>
+            </motion.div>
+          </div>
+        )}
+
+        {/* Banner Toast de Escaneo QR */}
+        {scanToast && (
+          <div className="fixed bottom-6 right-6 z-50 bg-slate-900 border border-blue-500/50 text-slate-100 p-4 rounded-2xl shadow-2xl flex items-center gap-3">
+            <div className="p-2 bg-blue-500/20 text-blue-400 rounded-xl border border-blue-500/30">
+              <QrCode className="w-5 h-5" />
+            </div>
+            <div className="text-xs">
+              <p className="font-bold text-blue-400">Escáner de QR / Barras</p>
+              <p className="text-slate-200 mt-0.5">{scanToast}</p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setScanToast(null)}
+              className="text-slate-400 hover:text-white p-1 ml-2"
+            >
+              ✕
+            </button>
+          </div>
+        )}
+
+        {/* Modal de Escaneo de Códigos QR con Cámara */}
+        <QRScannerModal
+          isOpen={qrScannerModalOpen}
+          onClose={() => setQrScannerModalOpen(false)}
+          onScanSuccess={handleScanSuccess}
+          title={qrScannerTargetTab === 'entrada' ? "Escáner QR - Cargar Inventario" : "Escáner QR - Registrar Entrega"}
+          listaSkus={listaSkus}
+          modoTab={qrScannerTargetTab}
+        />
+
+        {/* Modal de Impresión y Generación de Sticker / Etiqueta QR */}
+        <QRStickerModal
+          isOpen={qrStickerModalOpen}
+          onClose={() => setQrStickerModalOpen(false)}
+          initialData={selectedStickerData}
+          listaSkus={listaSkus}
+          unPqMap={UN_PQ}
+          onRegisterAudit={registrarAccionAuditoria}
+        />
+      </main>
+    </div>
+  );
+}

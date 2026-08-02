@@ -1,0 +1,8 @@
+{
+  "name": "Trifoglio EC - Inventario, Stock y Entregas",
+  "description": "Sistema simplificado para control de inventario, monitoreo de stock y registro de entregas y despachos.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
