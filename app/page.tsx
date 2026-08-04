@@ -577,7 +577,7 @@ export default function App() {
     try {
       try {
         const userCred = await createUserWithEmailAndPassword (auth, emailClean, passClean);
-        const uid = userCred.user.uid.
+        const uid = userCred.user.uid;
       } catch (authErr: any) {
         console.warn('Firebase Auth user creation info:', authErr?.message || authErr);
       }
