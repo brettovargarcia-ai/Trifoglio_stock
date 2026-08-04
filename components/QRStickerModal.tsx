@@ -540,6 +540,7 @@ export default function QRStickerModal({
                     {/* Código QR Generado */}
                     <div className="bg-white p-1 rounded-lg border border-slate-300 shadow-inner flex-shrink-0">
                       {qrDataUrl ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
                         <img src={qrDataUrl} alt="Código QR Sticker" className="w-24 h-24 object-contain" />
                       ) : (
                         <div className="w-24 h-24 bg-slate-100 flex items-center justify-center text-slate-400">

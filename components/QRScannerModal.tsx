@@ -175,7 +175,7 @@ export default function QRScannerModal({
       clearTimeout(timer);
       detenerEscaner();
     };
-  }, [isOpen, facingMode, activeTab, detenerEscaner]);
+  }, [isOpen, facingMode, activeTab, detenerEscaner, onClose, onScanSuccess]);
 
   const toggleCamara = () => {
     setFacingMode(prev => (prev === 'environment' ? 'user' : 'environment'));
