@@ -1,0 +1,69 @@
+{
+  "entities": {
+    "users": {
+      "title": "Usuarios del Sistema",
+      "description": "Perfiles y credenciales de acceso de usuarios registrados",
+      "type": "object",
+      "properties": {
+        "usuario": { "type": "string" },
+        "nombre": { "type": "string" },
+        "rol": { "type": "string" },
+        "metodo": { "type": "string" },
+        "createdAt": { "type": "string" }
+      },
+      "required": ["usuario", "nombre"]
+    },
+    "wms_data": {
+      "title": "Datos WMS de la Planta",
+      "description": "Estado consolidado de stock, movimientos y auditoría",
+      "type": "object",
+      "properties": {
+        "stock": { "type": "object" },
+        "movimientos": { "type": "array" },
+        "accionesAuditoria": { "type": "array" },
+        "updatedAt": { "type": "string" }
+      }
+    },
+    "stock": {
+      "title": "Stock de SKUs",
+      "description": "Cantidad de unidades en inventario por SKU",
+      "type": "object",
+      "properties": {
+        "sku": { "type": "string" },
+        "cantidad": { "type": "number" },
+        "ultimaActualizacion": { "type": "string" }
+      },
+      "required": ["sku", "cantidad"]
+    },
+    "movimientos": {
+      "title": "Movimientos de Bodega",
+      "description": "Registro de entradas y despachos de inventario",
+      "type": "object",
+      "properties": {
+        "fecha": { "type": "string" },
+        "hora": { "type": "string" },
+        "tipo": { "type": "string" },
+        "sku": { "type": "string" },
+        "cantidad": { "type": "number" },
+        "guiaOEmpaque": { "type": "string" },
+        "lote": { "type": "string" },
+        "destinoONota": { "type": "string" },
+        "operador": { "type": "string" }
+      },
+      "required": ["fecha", "tipo", "sku", "cantidad"]
+    },
+    "acciones_auditoria": {
+      "title": "Auditoría de Actividad",
+      "description": "Historial de acciones registradas en el sistema",
+      "type": "object",
+      "properties": {
+        "fecha": { "type": "string" },
+        "hora": { "type": "string" },
+        "tipoAccion": { "type": "string" },
+        "detalle": { "type": "string" },
+        "usuario": { "type": "string" }
+      },
+      "required": ["fecha", "tipoAccion", "detalle"]
+    }
+  }
+}

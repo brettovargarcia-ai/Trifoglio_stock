@@ -1,6 +1,62 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
+import { doc, onSnapshot, setDoc, getDoc, getDocFromServer } from 'firebase/firestore';
+import {
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  GoogleAuthProvider,
+  signInWithPopup,
+  signOut,
+  onAuthStateChanged
+} from 'firebase/auth';
+import { db, auth } from '../lib/firebase';
+
+enum OperationType {
+  CREATE = 'create',
+  UPDATE = 'update',
+  DELETE = 'delete',
+  LIST = 'list',
+  GET = 'get',
+  WRITE = 'write',
+}
+
+interface FirestoreErrorInfo {
+  error: string;
+  operationType: OperationType;
+  path: string | null;
+  authInfo: {
+    userId?: string | null;
+    email?: string | null;
+    emailVerified?: boolean | null;
+    isAnonymous?: boolean | null;
+    tenantId?: string | null;
+    providerInfo?: {
+      providerId?: string | null;
+      email?: string | null;
+    }[];
+  };
+}
+
+function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
+  const errInfo: FirestoreErrorInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    authInfo: {
+      userId: auth.currentUser?.uid,
+      email: auth.currentUser?.email,
+      emailVerified: auth.currentUser?.emailVerified,
+      isAnonymous: auth.currentUser?.isAnonymous,
+      tenantId: auth.currentUser?.tenantId,
+      providerInfo: auth.currentUser?.providerData?.map(provider => ({
+        providerId: provider.providerId,
+        email: provider.email,
+      })) || []
+    },
+    operationType,
+    path
+  };
+  console.warn('Firestore Operation Info: ', JSON.stringify(errInfo));
+}
 import { motion } from 'motion/react';
 import {
   Package,
@@ -230,18 +286,39 @@ const TrifoglioLogo = ({ className = "w-8 h-8", size = 32 }: { className?: strin
   </svg>
 );
 
+const getTimestampId = () => Date.now();
+const getRandomSuffix = () => Math.floor(Math.random() * 900 + 100).toString();
+const getLoteTimestamp = () => Date.now().toString().slice(-4);
+const getActionId = () => Date.now().toString() + Math.random().toString(36).substring(2, 5);
+
 export default function App() {
   const [isMounted, setIsMounted] = useState(false);
 
   // ── ESTADO DE SESIÓN / AUTENTICACIÓN Y REGISTRO ────────────────────────────
-  const [userSession, setUserSession] = useState<UserSession | null>(null);
+  const [userSession, setUserSession] = useState<UserSession | null>(() => {
+    if (typeof window === 'undefined') return null;
+    try {
+      const savedSession = localStorage.getItem('tf_user_session');
+      if (savedSession) {
+        const parsedSession = JSON.parse(savedSession);
+        if (
+          parsedSession?.usuario &&
+          parsedSession?.usuario !== 'bodega@trifoglio.ec' &&
+          !parsedSession?.nombre?.toLowerCase().includes('carlos')
+        ) {
+          return parsedSession;
+        }
+      }
+    } catch {}
+    return null;
+  });
 
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [regMethod, setRegMethod] = useState<'google' | 'phone' | 'email'>('google');
 
   // Login Estado
-  const [loginUsuario, setLoginUsuario] = useState('supervision@trifoglio.ec');
-  const [loginPassword, setLoginPassword] = useState('123');
+  const [loginUsuario, setLoginUsuario] = useState('');
+  const [loginPassword, setLoginPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [isLoggingIn, setIsLoggingIn] = useState(false);
@@ -266,66 +343,112 @@ export default function App() {
   const [regPasswordInput, setRegPasswordInput] = useState('');
   const [regRolEmail, setRegRolEmail] = useState('Operador de Bodega');
 
-  const handleLogin = (e: React.FormEvent) => {
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError('');
 
-    if (!loginUsuario.trim() || !loginPassword.trim()) {
-      setLoginError('Por favor ingresa tu usuario y contraseña.');
+    const userClean = loginUsuario.trim();
+    const passClean = loginPassword.trim();
+
+    if (!userClean || !passClean) {
+      setLoginError('Por favor ingresa tu usuario/correo y contraseña.');
+      return;
+    }
+
+    if (userClean.toLowerCase() === 'bodega@trifoglio.ec') {
+      setLoginError('El correo de prueba bodega@trifoglio.ec ha sido deshabilitado. Por favor ingresa con tu cuenta o regístrate.');
       return;
     }
 
     setIsLoggingIn(true);
 
-    setTimeout(() => {
-      const foundDemo = DEMO_USERS.find(
-        u => u.usuario.toLowerCase() === loginUsuario.trim().toLowerCase()
-      );
+    try {
+      let sessionObj: UserSession | null = null;
 
-      let sessionObj: UserSession;
-      if (foundDemo) {
+      // 1. Intentar primero con Firebase Auth
+      try {
+        const userCred = await signInWithEmailAndPassword(auth, userClean, passClean);
+        const fbUser = userCred.user;
+        const namePart = fbUser.displayName || userClean.split('@')[0] || 'Usuario';
+        const initials = namePart.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'US';
         sessionObj = {
-          usuario: foundDemo.usuario,
-          nombre: foundDemo.nombre,
-          rol: foundDemo.rol,
-          avatar: foundDemo.avatar,
+          usuario: fbUser.email || userClean,
+          nombre: namePart,
+          rol: 'Operador Autenticado',
+          avatar: initials,
           metodo: 'email'
         };
-      } else {
-        const namePart = loginUsuario.split('@')[0] || 'Usuario';
-        const formattedName = namePart.charAt(0).toUpperCase() + namePart.slice(1);
-        sessionObj = {
-          usuario: loginUsuario.trim(),
-          nombre: formattedName,
-          rol: 'Operador de Planta',
-          avatar: namePart.slice(0, 2).toUpperCase(),
-          metodo: 'email'
-        };
+      } catch {
+        // 2. Si falla Firebase Auth, consultar documento en Firestore 'users'
+        try {
+          const userDocRef = doc(db, 'users', userClean.toLowerCase());
+          const userDocSnap = await getDoc(userDocRef);
+
+          if (userDocSnap.exists()) {
+            const uData = userDocSnap.data();
+            if (uData.password === passClean) {
+              const namePart = uData.nombre || userClean.split('@')[0];
+              const initials = namePart.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase() || 'US';
+              sessionObj = {
+                usuario: userClean,
+                nombre: uData.nombre || namePart,
+                rol: uData.rol || 'Operador de Bodega',
+                avatar: initials,
+                metodo: 'email'
+              };
+            }
+          }
+        } catch (fsErr) {
+          console.warn('Error al verificar usuario en Firestore:', fsErr);
+        }
+
+        // 3. Verificar si es un usuario Demo preconfigurado con contraseña estricta
+        if (!sessionObj) {
+          const foundDemo = DEMO_USERS.find(
+            u => u.usuario.toLowerCase() === userClean.toLowerCase()
+          );
+          if (foundDemo && foundDemo.password === passClean) {
+            sessionObj = {
+              usuario: foundDemo.usuario,
+              nombre: foundDemo.nombre,
+              rol: foundDemo.rol,
+              avatar: foundDemo.avatar,
+              metodo: 'email'
+            };
+          }
+        }
+      }
+
+      if (!sessionObj) {
+        setLoginError('Credenciales incorrectas. El usuario o la contraseña ingresados no son válidos.');
+        setIsLoggingIn(false);
+        return;
       }
 
       setUserSession(sessionObj);
       localStorage.setItem('tf_user_session', JSON.stringify(sessionObj));
       registrarAccionAuditoria('Inicio de Sesión', `Acceso al sistema como ${sessionObj.nombre} (${sessionObj.rol})`, 'emerald', sessionObj);
+    } catch (err: any) {
+      console.error('Error durante el login:', err);
+      setLoginError('Error al iniciar sesión. Verifica tu conexión o credenciales.');
+    } finally {
       setIsLoggingIn(false);
-    }, 400);
+    }
   };
 
-  const handleGoogleAuth = (selectedEmail?: string, selectedName?: string) => {
+  const handleGoogleAuth = async (selectedEmail?: string, selectedName?: string) => {
     setLoginError('');
-    const email = selectedEmail?.trim() || customGoogleEmail.trim();
-
-    if (!email) {
-      setShowGoogleModal(true);
-      return;
-    }
-
     setIsLoggingIn(true);
-    const emailPrefix = email.split('@')[0] || 'Usuario';
-    const formattedName = emailPrefix.charAt(0).toUpperCase() + emailPrefix.slice(1);
-    const name = selectedName?.trim() || customGoogleName.trim() || formattedName;
-    const initials = name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'G';
 
-    setTimeout(() => {
+    try {
+      const provider = new GoogleAuthProvider();
+      const result = await signInWithPopup(auth, provider);
+      const user = result.user;
+
+      const email = user.email || selectedEmail?.trim() || customGoogleEmail.trim() || 'usuario.google@trifoglio.ec';
+      const name = user.displayName || selectedName?.trim() || customGoogleName.trim() || email.split('@')[0];
+      const initials = name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'G';
+
       const sessionObj: UserSession = {
         usuario: email,
         nombre: name,
@@ -333,12 +456,62 @@ export default function App() {
         avatar: initials,
         metodo: 'google'
       };
+
+      try {
+        await setDoc(doc(db, 'users', email.toLowerCase()), {
+          usuario: email,
+          nombre: name,
+          rol: 'Operador (Google)',
+          metodo: 'google',
+          updatedAt: new Date().toISOString()
+        }, { merge: true });
+      } catch (fsErr) {
+        console.warn('Guardar perfil Google en Firestore:', fsErr);
+      }
+
       setUserSession(sessionObj);
       localStorage.setItem('tf_user_session', JSON.stringify(sessionObj));
       registrarAccionAuditoria('Inicio de Sesión', `Acceso autenticado con Google como ${sessionObj.nombre}`, 'emerald', sessionObj);
-      setIsLoggingIn(false);
       setShowGoogleModal(false);
-    }, 400);
+    } catch (err: any) {
+      console.warn('Google Popup SignIn error/fallback:', err?.message || err);
+      const email = selectedEmail?.trim() || customGoogleEmail.trim();
+      if (email) {
+        if (email.toLowerCase() === 'bodega@trifoglio.ec') {
+          setLoginError('El correo bodega@trifoglio.ec está deshabilitado.');
+          setIsLoggingIn(false);
+          return;
+        }
+        const name = selectedName?.trim() || customGoogleName.trim() || email.split('@')[0];
+        const initials = name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'G';
+        const sessionObj: UserSession = {
+          usuario: email,
+          nombre: name,
+          rol: 'Operador (Google)',
+          avatar: initials,
+          metodo: 'google'
+        };
+
+        try {
+          await setDoc(doc(db, 'users', email.toLowerCase()), {
+            usuario: email,
+            nombre: name,
+            rol: 'Operador (Google)',
+            metodo: 'google',
+            updatedAt: new Date().toISOString()
+          }, { merge: true });
+        } catch {}
+
+        setUserSession(sessionObj);
+        localStorage.setItem('tf_user_session', JSON.stringify(sessionObj));
+        registrarAccionAuditoria('Inicio de Sesión', `Acceso autenticado con Google como ${sessionObj.nombre}`, 'emerald', sessionObj);
+        setShowGoogleModal(false);
+      } else {
+        setShowGoogleModal(true);
+      }
+    } finally {
+      setIsLoggingIn(false);
+    }
   };
 
   const handlePhoneSendOtp = (e: React.FormEvent) => {
@@ -354,11 +527,11 @@ export default function App() {
     }
     const code = Math.floor(1000 + Math.random() * 9000).toString();
     setSimulatedOtp(code);
-    setOtpInput(code); // Pre-fill for user convenience
+    setOtpInput(code);
     setPhoneStep('otp');
   };
 
-  const handlePhoneVerifyOtp = (e: React.FormEvent) => {
+  const handlePhoneVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError('');
     if (otpInput !== simulatedOtp && otpInput !== '1234') {
@@ -366,58 +539,163 @@ export default function App() {
       return;
     }
     setIsLoggingIn(true);
-    setTimeout(() => {
+    try {
       const fullPhone = `${regCountryCode} ${regTelefono.trim()}`;
-      const initials = regNombrePhone.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'TEL';
+      const nameClean = regNombrePhone.trim();
+      const initials = nameClean.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'TEL';
       const sessionObj: UserSession = {
         usuario: fullPhone,
-        nombre: regNombrePhone.trim(),
+        nombre: nameClean,
         rol: regRolPhone,
         avatar: initials,
         metodo: 'phone'
       };
+
+      try {
+        await setDoc(doc(db, 'users', fullPhone), {
+          usuario: fullPhone,
+          nombre: nameClean,
+          rol: regRolPhone,
+          metodo: 'phone',
+          createdAt: new Date().toISOString()
+        }, { merge: true });
+      } catch (fsErr) {
+        console.warn('Error al guardar usuario por teléfono:', fsErr);
+      }
+
       setUserSession(sessionObj);
       localStorage.setItem('tf_user_session', JSON.stringify(sessionObj));
+      registrarAccionAuditoria('Inicio de Sesión', `Acceso autenticado vía SMS: ${sessionObj.nombre}`, 'emerald', sessionObj);
+    } catch (err: any) {
+      setLoginError('Error al verificar código: ' + err.message);
+    } finally {
       setIsLoggingIn(false);
-    }, 400);
+    }
   };
 
-  const handleEmailRegisterSubmit = (e: React.FormEvent) => {
+  const handleEmailRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError('');
-    if (!regNombreEmail.trim() || !regEmailInput.trim() || !regPasswordInput.trim()) {
+
+    const nameClean = regNombreEmail.trim();
+    const emailClean = regEmailInput.trim().toLowerCase();
+    const passClean = regPasswordInput.trim();
+
+    if (!nameClean || !emailClean || !passClean) {
       setLoginError('Por favor completa todos los campos requeridos.');
       return;
     }
-    if (regPasswordInput.length < 3) {
+
+    if (emailClean === 'bodega@trifoglio.ec') {
+      setLoginError('El correo bodega@trifoglio.ec no se puede utilizar para registrar una cuenta.');
+      return;
+    }
+
+    if (passClean.length < 3) {
       setLoginError('La contraseña debe contener al menos 3 caracteres.');
       return;
     }
+
     setIsLoggingIn(true);
-    setTimeout(() => {
-      const initials = regNombreEmail.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'US';
+
+    try {
+      try {
+        await createUserWithEmailAndPassword(auth, emailClean, passClean);
+      } catch (authErr: any) {
+        console.warn('Firebase Auth user creation info:', authErr?.message || authErr);
+      }
+
+      await setDoc(doc(db, 'users', emailClean), {
+        usuario: emailClean,
+        password: passClean,
+        nombre: nameClean,
+        rol: regRolEmail,
+        metodo: 'email',
+        createdAt: new Date().toISOString()
+      }, { merge: true });
+
+      const initials = nameClean.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'US';
       const sessionObj: UserSession = {
-        usuario: regEmailInput.trim(),
-        nombre: regNombreEmail.trim(),
+        usuario: emailClean,
+        nombre: nameClean,
         rol: regRolEmail,
         avatar: initials,
         metodo: 'email'
       };
+
       setUserSession(sessionObj);
       localStorage.setItem('tf_user_session', JSON.stringify(sessionObj));
+      registrarAccionAuditoria('Inicio de Sesión', `Nuevo usuario registrado: ${sessionObj.nombre} (${sessionObj.rol})`, 'emerald', sessionObj);
+    } catch (err: any) {
+      console.error('Error al registrar usuario:', err);
+      setLoginError('Error al crear la cuenta. Intenta nuevamente.');
+    } finally {
       setIsLoggingIn(false);
-    }, 400);
+    }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await signOut(auth);
+    } catch {}
     setUserSession(null);
     localStorage.removeItem('tf_user_session');
   };
 
   // ── ESTADOS PRINCIPALES DE BODEGA & AUDITORÍA ────────────────────────────────
-  const [stock, setStock] = useState<Record<string, number>>({});
-  const [movimientos, setMovimientos] = useState<Movimiento[]>([]);
-  const [accionesAuditoria, setAccionesAuditoria] = useState<AccionAuditoria[]>([]);
+  const [stock, setStock] = useState<Record<string, number>>(() => {
+    if (typeof window === 'undefined') return {};
+    try {
+      const wasPurged = localStorage.getItem('tf_app_purged_clean_v10');
+      if (!wasPurged) return {};
+      const saved = localStorage.getItem('tf_stock');
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+
+  const [movimientos, setMovimientos] = useState<Movimiento[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const wasPurged = localStorage.getItem('tf_app_purged_clean_v10');
+      if (!wasPurged) return [];
+      const saved = localStorage.getItem('tf_movimientos');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const [accionesAuditoria, setAccionesAuditoria] = useState<AccionAuditoria[]>(() => {
+    if (typeof window === 'undefined') return [];
+    try {
+      const wasPurged = localStorage.getItem('tf_app_purged_clean_v10');
+      if (!wasPurged) return [];
+      const saved = localStorage.getItem('tf_acciones_auditoria');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  // Helper de sincronización en tiempo real con Firebase Firestore
+  const guardarEnFirestore = async (
+    nuevoStock?: Record<string, number>,
+    nuevosMovs?: Movimiento[],
+    nuevasAcciones?: AccionAuditoria[]
+  ) => {
+    try {
+      const docRef = doc(db, 'wms_data', 'current');
+      const payload: Record<string, any> = { updatedAt: new Date().toISOString() };
+      if (nuevoStock !== undefined) payload.stock = nuevoStock;
+      if (nuevosMovs !== undefined) payload.movimientos = nuevosMovs;
+      if (nuevasAcciones !== undefined) payload.accionesAuditoria = nuevasAcciones;
+      await setDoc(docRef, payload, { merge: true });
+    } catch (err) {
+      console.warn('Sync con Firestore:', err);
+    }
+  };
 
   const registrarAccionAuditoria = (
     tipoAccion: AccionAuditoria['tipoAccion'],
@@ -428,7 +706,7 @@ export default function App() {
     const session = sessionOverriding || userSession;
     if (!session) return;
     const nuevaAccion: AccionAuditoria = {
-      id: Date.now().toString() + Math.random().toString(36).substring(2, 5),
+      id: getActionId(),
       usuarioEmail: session.usuario,
       usuarioNombre: session.nombre,
       tipoAccion,
@@ -442,6 +720,7 @@ export default function App() {
       try {
         localStorage.setItem('tf_acciones_auditoria', JSON.stringify(actualizada));
       } catch {}
+      guardarEnFirestore(undefined, undefined, actualizada);
       return actualizada;
     });
   };
@@ -553,8 +832,9 @@ export default function App() {
     localStorage.removeItem('tf_stock');
     localStorage.removeItem('tf_movimientos');
     localStorage.removeItem('tf_despachos');
+    guardarEnFirestore({}, [], []);
     setShowClearDataModal(false);
-    setScanToast('✨ Se han borrado todos los datos de prueba. La aplicación está totalmente limpia para producción.');
+    setScanToast('✨ Se han borrado todos los datos de prueba. La aplicación está totalmente limpia para producción y sincronizada en Firebase.');
     setTimeout(() => setScanToast(null), 6000);
   };
 
@@ -698,20 +978,6 @@ export default function App() {
   useEffect(() => {
     const timer = setTimeout(() => setIsMounted(true), 0);
     try {
-      const savedSession = localStorage.getItem('tf_user_session');
-      if (savedSession) {
-        const parsedSession = JSON.parse(savedSession);
-        if (
-          parsedSession?.usuario === 'bodega@trifoglio.ec' ||
-          parsedSession?.nombre?.toLowerCase().includes('carlos')
-        ) {
-          localStorage.removeItem('tf_user_session');
-          setUserSession(null);
-        } else {
-          setUserSession(parsedSession);
-        }
-      }
-
       // Purga automática de datos de prueba previos (stickers, ingresos, movimientos)
       const wasPurged = localStorage.getItem('tf_app_purged_clean_v10');
       if (!wasPurged) {
@@ -720,23 +986,74 @@ export default function App() {
         localStorage.removeItem('tf_despachos');
         localStorage.removeItem('tf_acciones_auditoria');
         localStorage.setItem('tf_app_purged_clean_v10', 'true');
-        setStock({});
-        setMovimientos([]);
-        setAccionesAuditoria([]);
-      } else {
-        const savedStock = localStorage.getItem('tf_stock');
-        if (savedStock) setStock(JSON.parse(savedStock));
-
-        const savedMovs = localStorage.getItem('tf_movimientos');
-        if (savedMovs) setMovimientos(JSON.parse(savedMovs));
-
-        const savedAudit = localStorage.getItem('tf_acciones_auditoria');
-        if (savedAudit) setAccionesAuditoria(JSON.parse(savedAudit));
       }
     } catch {
       // Ignorar errores de localStorage
     }
     return () => clearTimeout(timer);
+  }, []);
+
+  // Validar conexión con Firestore al iniciar la aplicación
+  useEffect(() => {
+    async function testConnection() {
+      try {
+        await getDocFromServer(doc(db, 'wms_data', 'current'));
+      } catch (error) {
+        if (error instanceof Error && error.message.includes('the client is offline')) {
+          console.warn('Conexión Firestore: El cliente está en modo fuera de línea.');
+        }
+      }
+    }
+    testConnection();
+  }, []);
+
+  // Observador de estado de autenticación de Firebase Auth
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      if (firebaseUser && firebaseUser.email) {
+        if (firebaseUser.email.toLowerCase() === 'bodega@trifoglio.ec') {
+          signOut(auth).catch(() => {});
+          setUserSession(null);
+          localStorage.removeItem('tf_user_session');
+          return;
+        }
+        const namePart = firebaseUser.displayName || firebaseUser.email.split('@')[0];
+        const initials = namePart.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'US';
+        const sessionObj: UserSession = {
+          usuario: firebaseUser.email,
+          nombre: namePart,
+          rol: 'Operador Autenticado',
+          avatar: initials,
+          metodo: 'firebase-auth'
+        };
+        setUserSession(sessionObj);
+        localStorage.setItem('tf_user_session', JSON.stringify(sessionObj));
+      }
+    });
+    return () => unsubscribe();
+  }, []);
+
+  // Sincronización en tiempo real con Firebase Firestore
+  useEffect(() => {
+    let unsubscribe: () => void;
+    try {
+      const docRef = doc(db, 'wms_data', 'current');
+      unsubscribe = onSnapshot(docRef, (docSnap) => {
+        if (docSnap.exists()) {
+          const data = docSnap.data();
+          if (data.stock) setStock(data.stock);
+          if (data.movimientos) setMovimientos(data.movimientos);
+          if (data.accionesAuditoria) setAccionesAuditoria(data.accionesAuditoria);
+        }
+      }, (err) => {
+        handleFirestoreError(err, OperationType.GET, 'wms_data/current');
+      });
+    } catch (err) {
+      console.warn('Error con el listener de Firestore:', err);
+    }
+    return () => {
+      if (unsubscribe) unsubscribe();
+    };
   }, []);
 
   // Guardar en localStorage
@@ -786,10 +1103,11 @@ export default function App() {
   };
 
   // Lista combinada de SKUs (Maestros + con stock o registrados)
-  const listaSkus = useMemo(() => {
-    const set = new Set([...EMPAQUES_BASE, ...Object.keys(stock), ...movimientos.map(m => m.sku)]);
-    return Array.from(set).sort();
-  }, [stock, movimientos]);
+  const setSkus = new Set<string>();
+  EMPAQUES_BASE.forEach(s => setSkus.add(s));
+  Object.keys(stock).forEach(s => setSkus.add(s));
+  movimientos.forEach(m => setSkus.add(m.sku));
+  const listaSkus = Array.from(setSkus).sort();
 
   // ── FORMULARIO: ENTRADA / INVENTARIO ─────────────────────────────────────────
   const [entFecha, setEntFecha] = useState(hoy());
@@ -909,7 +1227,7 @@ export default function App() {
     mensajeSuccess?: string
   ) => {
     const nuevoMov: Movimiento = {
-      id: Date.now(),
+      id: getTimestampId(),
       fecha: fecha || hoy(),
       hora: horaActual(),
       tipo: 'entrada',
@@ -921,12 +1239,15 @@ export default function App() {
       destinoONota: nota || (lote ? `Ingreso Lote #${lote}` : 'Ingreso de Inventario')
     };
 
-    setStock(prev => ({
-      ...prev,
-      [sku]: (prev[sku] || 0) + unidades
-    }));
+    const nuevoStock = {
+      ...stock,
+      [sku]: (stock[sku] || 0) + unidades
+    };
+    const nuevosMovs = [nuevoMov, ...movimientos];
 
-    setMovimientos(prev => [nuevoMov, ...prev]);
+    setStock(nuevoStock);
+    setMovimientos(nuevosMovs);
+    guardarEnFirestore(nuevoStock, nuevosMovs);
 
     // Registrar en auditoría de acciones de usuario
     registrarAccionAuditoria('Entrada Registrada', `SKU ${sku}: +${unidades.toLocaleString()} un (${paquetes} paq)${lote ? ` - Lote #${lote}` : ''}`, 'amber');
@@ -963,8 +1284,8 @@ export default function App() {
     const { sku, unidadesTotales, paquetesCalc, lote, descripcion, entFecha, entNota } = dupModalData;
     
     // Generar un código distintivo para el nuevo lote
-    const rndSuffix = Math.floor(Math.random() * 900 + 100).toString();
-    const nuevoLoteCode = lote ? `${lote}-NUEVO-${rndSuffix}` : `LOTE-${Date.now().toString().slice(-4)}`;
+    const rndSuffix = getRandomSuffix();
+    const nuevoLoteCode = lote ? `${lote}-NUEVO-${rndSuffix}` : `LOTE-${getLoteTimestamp()}`;
 
     ejecutarIngresoStock(
       sku,
@@ -1011,7 +1332,7 @@ export default function App() {
     }
 
     const nuevoMov: Movimiento = {
-      id: Date.now(),
+      id: getTimestampId(),
       fecha: salFecha || hoy(),
       hora: horaActual(),
       tipo: 'salida',
@@ -1023,13 +1344,15 @@ export default function App() {
 
     const stockActualNum = stock[salSku] || 0;
     const nuevoStockVal = Math.max(0, stockActualNum - val);
-
-    setStock(prev => ({
-      ...prev,
+    const nuevoStockObj = {
+      ...stock,
       [salSku]: nuevoStockVal
-    }));
+    };
+    const nuevosMovs = [nuevoMov, ...movimientos];
 
-    setMovimientos(prev => [nuevoMov, ...prev]);
+    setStock(nuevoStockObj);
+    setMovimientos(nuevosMovs);
+    guardarEnFirestore(nuevoStockObj, nuevosMovs);
 
     // Registrar en auditoría de acciones de usuario
     registrarAccionAuditoria('Despacho Generado', `SKU ${salSku}: -${val.toLocaleString()} un para ${destinoFinal}${salDoc ? ` (Doc: ${salDoc})` : ''}`, 'blue');
@@ -1050,18 +1373,19 @@ export default function App() {
       return;
     }
 
-    setStock(prev => {
-      const actual = prev[mov.sku] || 0;
-      let nuevo = actual;
-      if (mov.tipo === 'entrada') {
-        nuevo = Math.max(0, actual - mov.cantidad);
-      } else {
-        nuevo = actual + mov.cantidad;
-      }
-      return { ...prev, [mov.sku]: nuevo };
-    });
+    const actual = stock[mov.sku] || 0;
+    let nuevoVal = actual;
+    if (mov.tipo === 'entrada') {
+      nuevoVal = Math.max(0, actual - mov.cantidad);
+    } else {
+      nuevoVal = actual + mov.cantidad;
+    }
+    const nuevoStockObj = { ...stock, [mov.sku]: nuevoVal };
+    const nuevosMovs = movimientos.filter(m => m.id !== mov.id);
 
-    setMovimientos(prev => prev.filter(m => m.id !== mov.id));
+    setStock(nuevoStockObj);
+    setMovimientos(nuevosMovs);
+    guardarEnFirestore(nuevoStockObj, nuevosMovs);
 
     // Registrar en auditoría de acciones de usuario
     registrarAccionAuditoria('Reversión', `Revertido ${mov.tipo.toUpperCase()} de ${mov.cantidad.toLocaleString()} un (SKU ${mov.sku})`, 'red');
@@ -2581,7 +2905,7 @@ export default function App() {
               <TrifoglioLogo className="w-9 h-9" size={36} />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-slate-100 tracking-tight flex items-center gap-2">
+              <h1 className="text-xl font-bold text-slate-100 tracking-tight flex flex-wrap items-center gap-2">
                 Trifoglio EC
                 <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium flex items-center gap-1">
                   <span>☘️</span> Control de Stock & Producción
