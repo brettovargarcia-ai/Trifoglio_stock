@@ -378,23 +378,6 @@ export default function App() {
           console.warn('Error al verificar usuario en Firestore:', fsErr);
         }
 
-        // 3. Verificar si es un usuario Demo preconfigurado con contraseña estricta
-        if (!sessionObj) {
-          const foundDemo = DEMO_USERS.find(
-            u => u.usuario.toLowerCase() === userClean.toLowerCase()
-          );
-          if (foundDemo && foundDemo.password === passClean) {
-            sessionObj = {
-              usuario: foundDemo.usuario,
-              nombre: foundDemo.nombre,
-              rol: foundDemo.rol,
-              avatar: foundDemo.avatar,
-              metodo: 'email'
-            };
-          }
-        }
-      }
-
       if (!sessionObj) {
         setLoginError('Credenciales incorrectas. El usuario o la contraseña ingresados no son válidos.');
         setIsLoggingIn(false);
