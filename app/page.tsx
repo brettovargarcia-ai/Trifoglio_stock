@@ -374,11 +374,12 @@ export default function App() {
               };
             }
           }
-        } catch (fsErr) {
-          console.warn('Error al verificar usuario en Firestore:', fsErr);
-        }
+          } catch (fsErr) {
+    console.warn('Error al verificar usuario en Firestore:', fsErr);
+  } // <-- llave que faltaba para cerrar el catch exterior
 
-      if (!sessionObj) {
+  if (!sessionObj) {
+    // ...
         setLoginError('Credenciales incorrectas. El usuario o la contraseña ingresados no son válidos.');
         setIsLoggingIn(false);
         return;
@@ -557,22 +558,26 @@ export default function App() {
 
     setIsLoggingIn(true);
 
-    try {
-      try {
-        const userCred = await createUserWithEmailAndPassword (auth, emailClean, passClean);
-        const uid = userCred.user.uid;
-      } catch (authErr: any) {
-        console.warn('Firebase Auth user creation info:', authErr?.message || authErr);
-      }
+    let uid: string | null = null;
 
-      await setDoc(doc(db, 'users', uid), {uid:uid,
-        usuario: emailClean,
-        password: passClean,
-        nombre: nameClean,
-        rol: regRolEmail,
-        metodo: 'email',
-        createdAt: new Date().toISOString()
-      }, { merge: true });
+  try {
+    const userCred = await createUserWithEmailAndPassword(auth, emailClean, passClean);
+    uid = userCred.user.uid;
+  } catch (authErr: any) {
+    console.warn('Firebase Auth user creation info:', authErr?.message || authErr);
+  }
+
+  const docId = uid || emailClean; // fallback a email si no hay uid
+
+  await setDoc(doc(db, 'users', docId), {
+    uid: uid || null,
+    usuario: emailClean,
+    password: passClean,
+    nombre: nameClean,
+    rol: regRolEmail,
+    metodo: 'email',
+    createdAt: new Date().toISOString()
+  }, { merge: true });
 
       const initials = nameClean.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'US';
       const sessionObj: UserSession = {
