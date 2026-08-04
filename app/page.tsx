@@ -150,7 +150,12 @@ const UN_PQ: Record<string, number> = {
 };
 
 const DESTINOS_POPULARES = [
-  'Chaide Chaide'
+  'Chaide Chaide',
+  'Planta Principal',
+  'Bodega Central',
+  'Cliente Directo',
+  'Distribuidor Zona Norte',
+  'Distribuidor Zona Sur'
 ];
 
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4', '#84cc16', '#6366f1'];
@@ -162,6 +167,25 @@ interface UserSession {
   avatar: string;
   metodo?: string;
 }
+
+const DEMO_USERS = [
+  {
+    usuario: 'supervision@trifoglio.ec',
+    password: '123',
+    nombre: 'Mariana Ríos',
+    rol: 'Supervisora de Operaciones',
+    avatar: 'MR',
+    color: 'bg-emerald-600'
+  },
+  {
+    usuario: 'despachos@trifoglio.ec',
+    password: '123',
+    nombre: 'Jorge Silva',
+    rol: 'Coordinador de Despachos',
+    avatar: 'JS',
+    color: 'bg-amber-600'
+  }
+];
 
 interface Movimiento {
   id: number;
@@ -354,32 +378,25 @@ export default function App() {
           avatar: initials,
           metodo: 'email'
         };
-      } catch {
-        // 2. Si falla Firebase Auth, consultar documento en Firestore 'users'
-        try {
-          const userDocRef = doc(db, 'users', userClean.toLowerCase());
-          const userDocSnap = await getDoc(userDocRef);
+      } catch (authErr: any) {
+        console.warn('Firebase Auth fallback:', authErr?.message || authErr);
 
-          if (userDocSnap.exists()) {
-            const uData = userDocSnap.data();
-            if (uData.password === passClean) {
-              const namePart = uData.nombre || userClean.split('@')[0];
-              const initials = namePart.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase() || 'US';
-              sessionObj = {
-                usuario: userClean,
-                nombre: uData.nombre || namePart,
-                rol: uData.rol || 'Operador de Bodega',
-                avatar: initials,
-                metodo: 'email'
-              };
-            }
-          }
-          } catch (fsErr) {
-    console.warn('Error al verificar usuario en Firestore:', fsErr);
-  } // <-- llave que faltaba para cerrar el catch exterior
+        // 2. Verificar si es un usuario Demo preconfigurado
+        const foundDemo = DEMO_USERS.find(
+          u => u.usuario.toLowerCase() === userClean.toLowerCase()
+        );
+        if (foundDemo && foundDemo.password === passClean) {
+          sessionObj = {
+            usuario: foundDemo.usuario,
+            nombre: foundDemo.nombre,
+            rol: foundDemo.rol,
+            avatar: foundDemo.avatar,
+            metodo: 'email'
+          };
+        }
+      }
 
-  if (!sessionObj) {
-    // ...
+      if (!sessionObj) {
         setLoginError('Credenciales incorrectas. El usuario o la contraseña ingresados no son válidos.');
         setIsLoggingIn(false);
         return;
@@ -560,43 +577,53 @@ export default function App() {
 
     let uid: string | null = null;
 
-  try {
-    const userCred = await createUserWithEmailAndPassword(auth, emailClean, passClean);
-    uid = userCred.user.uid;
-  } catch (authErr: any) {
-    console.warn('Firebase Auth user creation info:', authErr?.message || authErr);
-  }
+    try {
+      const userCred = await createUserWithEmailAndPassword(auth, emailClean, passClean);
+      uid = userCred.user.uid;
+    } catch (authErr: any) {
+      console.warn('Firebase Auth user creation info:', authErr?.message || authErr);
+      setLoginError('No se pudo crear la cuenta: ' + (authErr?.message || 'error desconocido.'));
+      setIsLoggingIn(false);
+      return;
+    }
 
-  const docId = uid || emailClean; // fallback a email si no hay uid
+    if (!uid) {
+      setLoginError('No se obtuvo UID de Firebase Auth. Intenta nuevamente.');
+      setIsLoggingIn(false);
+      return;
+    }
 
-  await setDoc(doc(db, 'users', docId), {
-    uid: uid || null,
-    usuario: emailClean,
-    password: passClean,
-    nombre: nameClean,
-    rol: regRolEmail,
-    metodo: 'email',
-    createdAt: new Date().toISOString()
-  }, { merge: true });
-
-      const initials = nameClean.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'US';
-      const sessionObj: UserSession = {
+    const docRef = doc(db, 'users', uid); // usar UID como ID del documento (evitar email como docId)
+    try {
+      await setDoc(docRef, {
+        uid,
         usuario: emailClean,
         nombre: nameClean,
         rol: regRolEmail,
-        avatar: initials,
-        metodo: 'email'
-      };
-
-      setUserSession(sessionObj);
-      localStorage.setItem('tf_user_session', JSON.stringify(sessionObj));
-      registrarAccionAuditoria('Inicio de Sesión', `Nuevo usuario registrado: ${sessionObj.nombre} (${sessionObj.rol})`, 'emerald', sessionObj);
-    } catch (err: any) {
-      console.error('Error al registrar usuario:', err);
-      setLoginError('Error al crear la cuenta. Intenta nuevamente.');
-    } finally {
+        metodo: 'email',
+        createdAt: new Date().toISOString()
+      });
+    } catch (fsErr: any) {
+      console.error('Error al crear documento de usuario en Firestore:', fsErr);
+      setLoginError('Error al crear el perfil de usuario. Por favor intenta de nuevo más tarde.');
       setIsLoggingIn(false);
+      return;
     }
+
+    const initials = nameClean.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'US';
+    const sessionObj: UserSession = {
+      usuario: emailClean,
+      nombre: nameClean,
+      rol: regRolEmail,
+      avatar: initials,
+      metodo: 'email'
+    };
+
+    setUserSession(sessionObj);
+    localStorage.setItem('tf_user_session', JSON.stringify(sessionObj));
+    registrarAccionAuditoria('Inicio de Sesión', `Nuevo usuario registrado: ${sessionObj.nombre} (${sessionObj.rol})`, 'emerald', sessionObj);
+    
+    setIsLoggingIn(false);
   };
 
   const handleLogout = async () => {
