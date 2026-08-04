@@ -150,12 +150,7 @@ const UN_PQ: Record<string, number> = {
 };
 
 const DESTINOS_POPULARES = [
-  'Chaide Chaide',
-  'Planta Principal',
-  'Bodega Central',
-  'Cliente Directo',
-  'Distribuidor Zona Norte',
-  'Distribuidor Zona Sur'
+  'Chaide Chaide'
 ];
 
 const COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ec4899', '#8b5cf6', '#06b6d4', '#84cc16', '#6366f1'];
@@ -167,25 +162,6 @@ interface UserSession {
   avatar: string;
   metodo?: string;
 }
-
-const DEMO_USERS = [
-  {
-    usuario: 'supervision@trifoglio.ec',
-    password: '123',
-    nombre: 'Mariana Ríos',
-    rol: 'Supervisora de Operaciones',
-    avatar: 'MR',
-    color: 'bg-emerald-600'
-  },
-  {
-    usuario: 'despachos@trifoglio.ec',
-    password: '123',
-    nombre: 'Jorge Silva',
-    rol: 'Coordinador de Despachos',
-    avatar: 'JS',
-    color: 'bg-amber-600'
-  }
-];
 
 interface Movimiento {
   id: number;
@@ -600,12 +576,13 @@ export default function App() {
 
     try {
       try {
-        await createUserWithEmailAndPassword(auth, emailClean, passClean);
+        const userCred = await createUserWithEmailAndPassword (auth, emailClean, passClean);
+        const uid = userCred.user.uid.
       } catch (authErr: any) {
         console.warn('Firebase Auth user creation info:', authErr?.message || authErr);
       }
 
-      await setDoc(doc(db, 'users', emailClean), {
+      await setDoc(doc(db, 'users', uid), {uid:uid}
         usuario: emailClean,
         password: passClean,
         nombre: nameClean,
