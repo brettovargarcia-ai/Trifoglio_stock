@@ -582,7 +582,7 @@ export default function App() {
         console.warn('Firebase Auth user creation info:', authErr?.message || authErr);
       }
 
-      await setDoc(doc(db, 'users', uid), {uid:uid}
+      await setDoc(doc(db, 'users', uid), {uid:uid,
         usuario: emailClean,
         password: passClean,
         nombre: nameClean,
