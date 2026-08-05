@@ -2364,7 +2364,7 @@ export default function App() {
       <div className="min-h-screen bg-slate-950 text-slate-100 font-sans flex items-center justify-center p-4">
         <div className="flex flex-col items-center gap-3">
           <div className="w-10 h-10 border-4 border-blue-500/30 border-t-blue-500 rounded-full animate-spin" />
-          <p className="text-xs text-slate-400 font-medium">Cargando sistema Trifoglio EC...</p>
+          <p className="text-xs text-slate-400 font-medium">Cargando sistema Trifoglio Stock...</p>
         </div>
       </div>
     );
@@ -2389,10 +2389,10 @@ export default function App() {
               <TrifoglioLogo className="w-12 h-12" size={48} />
             </div>
             <h1 className="text-2xl font-extrabold text-slate-100 tracking-tight flex items-center justify-center gap-2">
-              Trifoglio EC
+              Trifoglio Stock
             </h1>
             <p className="text-xs text-slate-400 max-w-xs mx-auto">
-              Control de Inventario, Entradas y Eficiencia de Despacho
+              Sistema de gestión, control e inventario en tiempo real para Trifoglio EC
             </p>
           </div>
 
@@ -2958,12 +2958,12 @@ export default function App() {
             </div>
             <div>
               <h1 className="text-xl font-bold text-slate-100 tracking-tight flex flex-wrap items-center gap-2">
-                Trifoglio EC
+                Trifoglio Stock
                 <span className="text-xs px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium flex items-center gap-1">
                   <span>☘️</span> Control de Stock & Producción
                 </span>
               </h1>
-              <p className="text-xs text-slate-400">Control de stock disponible, carga de entradas y registro de despachos</p>
+              <p className="text-xs text-slate-400">Sistema de gestión, control e inventario en tiempo real para bodega y operaciones</p>
             </div>
           </div>
 

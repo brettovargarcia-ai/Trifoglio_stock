@@ -1,6 +1,6 @@
 {
-  "name": "Trifoglio EC - Inventario, Stock y Entregas",
-  "description": "Sistema simplificado para control de inventario, monitoreo de stock y registro de entregas y despachos.",
+  "name": "Trifoglio Stock",
+  "description": "Sistema de gestión, control e inventario en tiempo real para bodega y operaciones de Trifoglio EC.",
   "requestFramePermissions": [
     "camera"
   ],
