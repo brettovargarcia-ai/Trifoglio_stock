@@ -1,8 +1,41 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    match /{document=**} {
-      allow read, write: if true;
+    
+    // Función 1: Verificar si el usuario es administrador (por rol o correo)
+    function isAdmin() {
+      return request.auth != null && (
+        (request.auth.token.email == 'brettovargarcia@gmail.com' && request.auth.token.email_verified == true) ||
+        request.auth.token.role == 'admin' ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+      );
+    }
+
+    // Función 2: Verificar si el usuario está autorizado (existe en /users)
+    function isAuthorizedUser() {
+      return request.auth != null && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    // Regla 3: Colección /users
+    match /users/{userId} {
+      allow read: if request.auth != null && (request.auth.uid == userId || isAdmin());
+      allow create: if request.auth != null && request.auth.uid == userId;
+      allow update: if request.auth != null && (
+        isAdmin() || 
+        (request.auth.uid == userId && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role']))
+      );
+      allow delete: if isAdmin();
+    }
+
+    // Regla 4: Colección /stock
+    match /stock/{document=**} {
+      allow read, write: if isAuthorizedUser() || isAdmin();
+    }
+
+    // Regla 5: Colección /auditoria
+    match /auditoria/{document=**} {
+      allow create, read: if isAuthorizedUser() || isAdmin();
+      allow update, delete: if false;
     }
   }
 }

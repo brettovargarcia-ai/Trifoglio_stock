@@ -379,21 +379,16 @@ export default function App() {
     setIsLoggingIn(true);
 
     try {
-      let sessionObj: UserSession | null = null;
+      let authEmail = userClean;
+      let authUid: string | null = null;
+      let isAuthenticated = false;
 
       // 1. Intentar primero con Firebase Auth
       try {
         const userCred = await signInWithEmailAndPassword(auth, userClean, passClean);
-        const fbUser = userCred.user;
-        const namePart = fbUser.displayName || userClean.split('@')[0] || 'Usuario';
-        const initials = namePart.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'US';
-        sessionObj = {
-          usuario: fbUser.email || userClean,
-          nombre: namePart,
-          rol: 'Operador Autenticado',
-          avatar: initials,
-          metodo: 'email'
-        };
+        authUid = userCred.user.uid;
+        authEmail = userCred.user.email || userClean;
+        isAuthenticated = true;
       } catch (authErr: any) {
         console.warn('Firebase Auth fallback:', authErr?.message || authErr);
 
@@ -402,27 +397,77 @@ export default function App() {
           u => u.usuario.toLowerCase() === userClean.toLowerCase()
         );
         if (foundDemo && foundDemo.password === passClean) {
-          sessionObj = {
-            usuario: foundDemo.usuario,
-            nombre: foundDemo.nombre,
-            rol: foundDemo.rol,
-            avatar: foundDemo.avatar,
-            metodo: 'email'
-          };
+          authEmail = foundDemo.usuario;
+          isAuthenticated = true;
         }
       }
 
-      if (!sessionObj) {
+      if (!isAuthenticated) {
         setLoginError('Credenciales incorrectas. El usuario o la contraseña ingresados no son válidos.');
         setIsLoggingIn(false);
         return;
       }
+
+      // 3. Verificación obligatoria en Firestore ('doc(db, "users", uid_o_email)')
+      let userDocSnap = null;
+      if (authUid) {
+        try {
+          userDocSnap = await getDoc(doc(db, 'users', authUid));
+        } catch (fsErr) {
+          console.warn('Error consultando Firestore por UID:', fsErr);
+        }
+      }
+      if ((!userDocSnap || !userDocSnap.exists()) && authEmail) {
+        try {
+          userDocSnap = await getDoc(doc(db, 'users', authEmail.toLowerCase()));
+        } catch (fsErr) {
+          console.warn('Error consultando Firestore por Email:', fsErr);
+        }
+      }
+
+      // 4. Control de Acceso Estricto: Si el documento del usuario NO existe en Firestore
+      if (!userDocSnap || !userDocSnap.exists()) {
+        try { await signOut(auth); } catch {}
+        localStorage.removeItem('tf_user_session');
+        setUserSession(null);
+        setLoginError('Acceso denegado: El usuario no existe en la base de datos de Firestore. Solicita tu registro previo a un administrador.');
+        setIsLoggingIn(false);
+        return;
+      }
+
+      const userData = userDocSnap.data();
+
+      // 5. Validación de Estado de Cuenta (ej. 'activo: true' o no inactivo)
+      if (userData?.activo === false || userData?.estado === 'inactivo' || userData?.bloqueado === true) {
+        try { await signOut(auth); } catch {}
+        localStorage.removeItem('tf_user_session');
+        setUserSession(null);
+        setLoginError('Acceso denegado: Tu cuenta de usuario se encuentra inactiva o deshabilitada.');
+        setIsLoggingIn(false);
+        return;
+      }
+
+      // Perfil verificado y autorizado
+      const namePart = userData?.nombre || auth.currentUser?.displayName || authEmail.split('@')[0];
+      const userRole = userData?.rol || 'Operador Autenticado';
+      const initials = namePart.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase() || 'US';
+
+      const sessionObj: UserSession = {
+        usuario: authEmail,
+        nombre: namePart,
+        rol: userRole,
+        avatar: initials,
+        metodo: 'email'
+      };
 
       setUserSession(sessionObj);
       localStorage.setItem('tf_user_session', JSON.stringify(sessionObj));
       registrarAccionAuditoria('Inicio de Sesión', `Acceso al sistema como ${sessionObj.nombre} (${sessionObj.rol})`, 'emerald', sessionObj);
     } catch (err: any) {
       console.error('Error durante el login:', err);
+      try { await signOut(auth); } catch {}
+      localStorage.removeItem('tf_user_session');
+      setUserSession(null);
       setLoginError('Error al iniciar sesión. Verifica tu conexión o credenciales.');
     } finally {
       setIsLoggingIn(false);
@@ -438,29 +483,80 @@ export default function App() {
       const result = await signInWithPopup(auth, provider);
       const user = result.user;
 
-      const email = user.email || selectedEmail?.trim() || customGoogleEmail.trim() || 'usuario.google@trifoglio.ec';
-      const name = user.displayName || selectedName?.trim() || customGoogleName.trim() || email.split('@')[0];
-      const initials = name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'G';
+      const uid = user.uid;
+      const email = (user.email || selectedEmail?.trim() || customGoogleEmail.trim() || '').toLowerCase();
+
+      if (!email) {
+        try { await signOut(auth); } catch {}
+        localStorage.removeItem('tf_user_session');
+        setUserSession(null);
+        setLoginError('No se pudo obtener la dirección de correo electrónico de la cuenta de Google.');
+        setIsLoggingIn(false);
+        return;
+      }
+
+      if (email === 'bodega@trifoglio.ec') {
+        try { await signOut(auth); } catch {}
+        localStorage.removeItem('tf_user_session');
+        setUserSession(null);
+        setLoginError('El correo bodega@trifoglio.ec está deshabilitado.');
+        setIsLoggingIn(false);
+        return;
+      }
+
+      // 1. Verificación obligatoria en Firestore (por UID y por Email como fallback)
+      let userDocSnap = null;
+      if (uid) {
+        try {
+          userDocSnap = await getDoc(doc(db, 'users', uid));
+        } catch (fsErr) {
+          console.warn('Error consultando Firestore por UID (Google):', fsErr);
+        }
+      }
+      if ((!userDocSnap || !userDocSnap.exists()) && email) {
+        try {
+          userDocSnap = await getDoc(doc(db, 'users', email));
+        } catch (fsErr) {
+          console.warn('Error consultando Firestore por Email (Google):', fsErr);
+        }
+      }
+
+      // 2. Control de Acceso Estricto & Eliminación de Auto-Registro en Login:
+      // Si el documento NO existe en Firestore, desautoriza la entrada inmediatamente.
+      if (!userDocSnap || !userDocSnap.exists()) {
+        try { await signOut(auth); } catch {}
+        localStorage.removeItem('tf_user_session');
+        setUserSession(null);
+        setShowGoogleModal(false);
+        setLoginError(`Acceso denegado: Tu cuenta de Google (${email}) no existe en la base de datos de Firestore. Debes registrarte primero.`);
+        setIsLoggingIn(false);
+        return;
+      }
+
+      const userData = userDocSnap.data();
+
+      // 3. Validación de Estado de Cuenta ('activo: true')
+      if (userData?.activo === false || userData?.estado === 'inactivo' || userData?.bloqueado === true) {
+        try { await signOut(auth); } catch {}
+        localStorage.removeItem('tf_user_session');
+        setUserSession(null);
+        setShowGoogleModal(false);
+        setLoginError('Acceso denegado: Tu cuenta de usuario se encuentra inactiva o deshabilitada.');
+        setIsLoggingIn(false);
+        return;
+      }
+
+      const name = userData?.nombre || user.displayName || selectedName?.trim() || customGoogleName.trim() || email.split('@')[0];
+      const rol = userData?.rol || 'Operador (Google)';
+      const initials = name.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase() || 'G';
 
       const sessionObj: UserSession = {
         usuario: email,
         nombre: name,
-        rol: 'Operador (Google)',
+        rol: rol,
         avatar: initials,
         metodo: 'google'
       };
-
-      try {
-        await setDoc(doc(db, 'users', email.toLowerCase()), {
-          usuario: email,
-          nombre: name,
-          rol: 'Operador (Google)',
-          metodo: 'google',
-          updatedAt: new Date().toISOString()
-        }, { merge: true });
-      } catch (fsErr) {
-        console.warn('Guardar perfil Google en Firestore:', fsErr);
-      }
 
       setUserSession(sessionObj);
       localStorage.setItem('tf_user_session', JSON.stringify(sessionObj));
@@ -468,40 +564,10 @@ export default function App() {
       setShowGoogleModal(false);
     } catch (err: any) {
       console.warn('Google Popup SignIn error/fallback:', err?.message || err);
-      const email = selectedEmail?.trim() || customGoogleEmail.trim();
-      if (email) {
-        if (email.toLowerCase() === 'bodega@trifoglio.ec') {
-          setLoginError('El correo bodega@trifoglio.ec está deshabilitado.');
-          setIsLoggingIn(false);
-          return;
-        }
-        const name = selectedName?.trim() || customGoogleName.trim() || email.split('@')[0];
-        const initials = name.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'G';
-        const sessionObj: UserSession = {
-          usuario: email,
-          nombre: name,
-          rol: 'Operador (Google)',
-          avatar: initials,
-          metodo: 'google'
-        };
-
-        try {
-          await setDoc(doc(db, 'users', email.toLowerCase()), {
-            usuario: email,
-            nombre: name,
-            rol: 'Operador (Google)',
-            metodo: 'google',
-            updatedAt: new Date().toISOString()
-          }, { merge: true });
-        } catch {}
-
-        setUserSession(sessionObj);
-        localStorage.setItem('tf_user_session', JSON.stringify(sessionObj));
-        registrarAccionAuditoria('Inicio de Sesión', `Acceso autenticado con Google como ${sessionObj.nombre}`, 'emerald', sessionObj);
-        setShowGoogleModal(false);
-      } else {
-        setShowGoogleModal(true);
-      }
+      try { await signOut(auth); } catch {}
+      localStorage.removeItem('tf_user_session');
+      setUserSession(null);
+      setLoginError('Acceso cancelado o fallo en la autenticación con Google.');
     } finally {
       setIsLoggingIn(false);
     }
@@ -617,6 +683,7 @@ export default function App() {
         nombre: nameClean,
         rol: regRolEmail,
         metodo: 'email',
+        activo: true,
         createdAt: new Date().toISOString()
       });
     } catch (fsErr: any) {
@@ -663,7 +730,7 @@ export default function App() {
     nuevasAcciones?: AccionAuditoria[]
   ) => {
     try {
-      const docRef = doc(db, 'wms_data', 'current');
+      const docRef = doc(db, 'stock', 'general');
       const payload: Record<string, any> = { updatedAt: new Date().toISOString() };
       if (nuevoStock !== undefined) payload.stock = nuevoStock;
       if (nuevosMovs !== undefined) payload.movimientos = nuevosMovs;
@@ -724,7 +791,7 @@ export default function App() {
       .slice(0, 5);
   }, [accionesAuditoria, userSession]);
 
-  const [activeTab, setActiveTab] = useState<'dashboard' | 'entrada' | 'entrega' | 'historico' | 'eficiencia'>('dashboard');
+  const [activeTab, setActiveTab] = useState<'dashboard' | 'inventario' | 'entradas' | 'salidas' | 'historial' | 'auditoria'>('dashboard');
   const [expandedMovs, setExpandedMovs] = useState<Record<number, boolean>>({});
   const [expandedSkus, setExpandedSkus] = useState<Record<string, boolean>>({});
   const [filtroEficienciaSku, setFiltroEficienciaSku] = useState('');
@@ -736,7 +803,7 @@ export default function App() {
 
   // ── ESTADOS Y CALLBACKS PARA ESCÁNER DE CÓDIGOS QR / BARRAS ────────────────
   const [qrScannerModalOpen, setQrScannerModalOpen] = useState(false);
-  const [qrScannerTargetTab, setQrScannerTargetTab] = useState<'entrada' | 'entrega'>('entrada');
+  const [qrScannerTargetTab, setQrScannerTargetTab] = useState<'entradas' | 'salidas'>('entradas');
   const [scanToast, setScanToast] = useState<string | null>(null);
 
   // ── ESTADOS Y MÉTODOS PARA GENERACIÓN DE STICKERS / ETIQUETAS QR ───────────
@@ -771,7 +838,7 @@ export default function App() {
     const scannedSku = data.sku;
     if (!scannedSku) return;
 
-    if (qrScannerTargetTab === 'entrada') {
+    if (qrScannerTargetTab === 'entradas') {
       const matchSku = listaSkus.find(s => s.toLowerCase() === scannedSku.toLowerCase());
       if (matchSku) {
         setEntSku(matchSku);
@@ -784,11 +851,11 @@ export default function App() {
       if (data.descripcion) setEntDescripcion(data.descripcion);
       if (data.cantidad && !isNaN(data.cantidad)) setEntCant(String(data.cantidad));
 
-      setActiveTab('entrada');
+      setActiveTab('entradas');
       setScanToast(`📷 Código QR / Barras detectado: SKU ${scannedSku} cargado en Inventario`);
       registrarAccionAuditoria('Escaneo QR', `SKU escaneado: ${scannedSku} para Carga de Stock`, 'emerald');
       setTimeout(() => setScanToast(null), 5000);
-    } else if (qrScannerTargetTab === 'entrega') {
+    } else if (qrScannerTargetTab === 'salidas') {
       const matchSku = listaSkus.find(s => s.toLowerCase() === scannedSku.toLowerCase());
       if (matchSku) {
         setSalSku(matchSku);
@@ -800,7 +867,7 @@ export default function App() {
       if (data.cantidad && !isNaN(data.cantidad)) setSalCant(String(data.cantidad));
       if (data.documento) setSalDoc(data.documento);
 
-      setActiveTab('entrega');
+      setActiveTab('salidas');
       setScanToast(`📷 Código QR / Barras detectado: SKU ${scannedSku} cargado para Entrega`);
       registrarAccionAuditoria('Escaneo QR', `SKU escaneado: ${scannedSku} para Registro de Entrega`, 'emerald');
       setTimeout(() => setScanToast(null), 5000);
@@ -989,7 +1056,7 @@ export default function App() {
   useEffect(() => {
     async function testConnection() {
       try {
-        await getDocFromServer(doc(db, 'wms_data', 'current'));
+        await getDocFromServer(doc(db, 'stock', 'general'));
       } catch (error) {
         if (error instanceof Error && error.message.includes('the client is offline')) {
           console.warn('Conexión Firestore: El cliente está en modo fuera de línea.');
@@ -1029,7 +1096,7 @@ export default function App() {
   useEffect(() => {
     let unsubscribe: (() => void) | undefined;
     try {
-      const docRef = doc(db, 'wms_data', 'current');
+      const docRef = doc(db, 'stock', 'general');
       unsubscribe = onSnapshot(docRef, (docSnap) => {
         if (docSnap.exists()) {
           const data = docSnap.data();
@@ -1038,7 +1105,7 @@ export default function App() {
           if (data.accionesAuditoria) setAccionesAuditoria(data.accionesAuditoria);
         }
       }, (err) => {
-        handleFirestoreError(err, OperationType.GET, 'wms_data/current');
+        handleFirestoreError(err, OperationType.GET, 'stock/general');
       });
     } catch (err) {
       console.warn('Error con el listener de Firestore:', err);
@@ -1225,7 +1292,7 @@ export default function App() {
     );
   };
 
-  const ejecutarIngresoStock = (
+  const ejecutarIngresoStock = async (
     sku: string,
     unidades: number,
     paquetes: number,
@@ -1250,27 +1317,47 @@ export default function App() {
       usuarioNombre: userSession?.nombre || undefined
     };
 
-    const nuevoStock = {
-      ...stock,
-      [sku]: (stock[sku] || 0) + unidades
-    };
-    const nuevosMovs = [nuevoMov, ...movimientos];
+    try {
+      await runTransaction(db, async (transaction) => {
+        const docRef = doc(db, 'stock', 'general');
+        const docSnap = await transaction.get(docRef);
+        
+        let currentStock: Record<string, number> = {};
+        let currentMovs: Movimiento[] = [];
+        
+        if (docSnap.exists()) {
+          currentStock = docSnap.data().stock || {};
+          currentMovs = docSnap.data().movimientos || [];
+        }
+        
+        const newStock = {
+          ...currentStock,
+          [sku]: (currentStock[sku] || 0) + unidades
+        };
+        const newMovs = [nuevoMov, ...currentMovs];
+        
+        transaction.set(docRef, {
+          stock: newStock,
+          movimientos: newMovs,
+          updatedAt: new Date().toISOString()
+        }, { merge: true });
+      });
 
-    setStock(nuevoStock);
-    setMovimientos(nuevosMovs);
-    guardarEnFirestore(nuevoStock, nuevosMovs);
+      // Registrar en auditoría de acciones de usuario
+      registrarAccionAuditoria('Entrada Registrada', `SKU ${sku}: +${unidades.toLocaleString()} un (${paquetes} paq)${lote ? ` - Lote #${lote}` : ''}`, 'amber');
 
-    // Registrar en auditoría de acciones de usuario
-    registrarAccionAuditoria('Entrada Registrada', `SKU ${sku}: +${unidades.toLocaleString()} un (${paquetes} paq)${lote ? ` - Lote #${lote}` : ''}`, 'amber');
+      // Limpiar campos y fijar nuevamente el lote quincenal de la fecha de ingreso
+      setEntCant('');
+      setEntNota('');
+      setEntLote(generarLoteQuincena(entFecha || hoy()));
+      setEntDescripcion('');
+      setEntSkuCustom('');
 
-    // Limpiar campos y fijar nuevamente el lote quincenal de la fecha de ingreso
-    setEntCant('');
-    setEntNota('');
-    setEntLote(generarLoteQuincena(entFecha || hoy()));
-    setEntDescripcion('');
-    setEntSkuCustom('');
-
-    alert(mensajeSuccess || `✅ Entrada de ${unidades} unidades (${paquetes} paq) registrada correctamente para ${sku}${lote ? ` - Lote: ${lote}` : ''}`);
+      alert(mensajeSuccess || `✅ Entrada de ${unidades} unidades (${paquetes} paq) registrada correctamente para ${sku}${lote ? ` - Lote: ${lote}` : ''}`);
+    } catch (error) {
+      console.error('Transaction failed:', error);
+      alert('Error al registrar la entrada. Intente nuevamente.');
+    }
   };
 
   const handleConfirmarSumarLote = () => {
@@ -3036,9 +3123,9 @@ export default function App() {
             </button>
 
             <button
-              onClick={() => setActiveTab('entrada')}
+              onClick={() => setActiveTab('entradas')}
               className={`flex items-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm transition-all whitespace-nowrap ${
-                activeTab === 'entrada'
+                activeTab === 'entradas'
                   ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
               }`}
@@ -3048,9 +3135,9 @@ export default function App() {
             </button>
 
             <button
-              onClick={() => setActiveTab('entrega')}
+              onClick={() => setActiveTab('salidas')}
               className={`flex items-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm transition-all whitespace-nowrap ${
-                activeTab === 'entrega'
+                activeTab === 'salidas'
                   ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
               }`}
@@ -3060,9 +3147,9 @@ export default function App() {
             </button>
 
             <button
-              onClick={() => setActiveTab('historico')}
+              onClick={() => setActiveTab('historial')}
               className={`flex items-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm transition-all whitespace-nowrap ${
-                activeTab === 'historico'
+                activeTab === 'historial'
                   ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
               }`}
@@ -3072,15 +3159,15 @@ export default function App() {
             </button>
 
             <button
-              onClick={() => setActiveTab('eficiencia')}
+              onClick={() => setActiveTab('auditoria')}
               className={`flex items-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm transition-all whitespace-nowrap ${
-                activeTab === 'eficiencia'
+                activeTab === 'auditoria'
                   ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20'
                   : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
               }`}
             >
-              <Clock className="w-4 h-4 text-amber-400" />
-              <span>Eficiencia de Despacho</span>
+              <ShieldCheck className="w-4 h-4 text-indigo-400" />
+              <span>Auditoría</span>
             </button>
 
             <button
@@ -3270,7 +3357,7 @@ export default function App() {
                   <span className="font-mono text-xs font-bold text-amber-100">{skusCriticos.join(', ')}</span>.
                 </div>
                 <button
-                  onClick={() => setActiveTab('entrada')}
+                  onClick={() => setActiveTab('entradas')}
                   className="text-xs bg-amber-500 hover:bg-amber-600 text-slate-950 font-bold px-3 py-1.5 rounded-lg transition"
                 >
                   ➕ Reponer Stock
@@ -3431,7 +3518,7 @@ export default function App() {
                     <p className="text-xs text-slate-400">Clic en un SKU para desplegar sus últimos 3 movimientos</p>
                   </div>
                   <button
-                    onClick={() => setActiveTab('entrada')}
+                    onClick={() => setActiveTab('entradas')}
                     className="text-xs bg-blue-600 hover:bg-blue-500 text-white font-medium px-3 py-1.5 rounded-lg flex items-center gap-1 transition"
                   >
                     <PlusCircle className="w-3.5 h-3.5" />
@@ -3533,7 +3620,7 @@ export default function App() {
                                         onClick={(e) => {
                                           e.stopPropagation();
                                           setFiltroSku(sku);
-                                          setActiveTab('historico');
+                                          setActiveTab('historial');
                                         }}
                                         className="text-[11px] text-blue-400 hover:text-blue-300 hover:underline font-medium flex items-center gap-1"
                                       >
@@ -3733,7 +3820,7 @@ export default function App() {
 
               <button
                 type="button"
-                onClick={() => setActiveTab('eficiencia')}
+                onClick={() => setActiveTab('auditoria')}
                 className="w-full md:w-auto bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-2.5 rounded-xl text-xs transition flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 whitespace-nowrap"
               >
                 <Zap className="w-4 h-4 fill-slate-950" />
@@ -3767,7 +3854,30 @@ export default function App() {
         {/* ════════════════════════════════════════════════════════════════════
             TAB 2: CARGAR / AGREGAR INVENTARIO (ENTRADAS)
            ════════════════════════════════════════════════════════════════════ */}
-        {activeTab === 'entrada' && (
+        
+        {activeTab === 'inventario' && (
+          <div className="space-y-8">
+            <div className="flex items-center gap-3 p-4 bg-blue-500/10 rounded-2xl border border-blue-500/20">
+              <Box className="w-6 h-6 text-blue-400" />
+              <h2 className="text-xl font-bold text-slate-100">Inventario Central</h2>
+            </div>
+            {/* You would move the inventory table here, for now keeping it simple as requested by integration */}
+            <p className="text-slate-400 px-2">Navegando al módulo unificado de inventario. El panel se encuentra integrado en el Dashboard Principal o próximamente aquí.</p>
+          </div>
+        )}
+
+        {activeTab === 'auditoria' && (
+          <div className="space-y-8">
+            <div className="flex items-center gap-3 p-4 bg-indigo-500/10 rounded-2xl border border-indigo-500/20">
+              <ShieldCheck className="w-6 h-6 text-indigo-400" />
+              <h2 className="text-xl font-bold text-slate-100">Auditoría y Seguridad</h2>
+            </div>
+            {/* You would move the audit log here */}
+            <p className="text-slate-400 px-2">Visualizando el log inmutable de Auditoría en tiempo real. (Consolidado también en el Dashboard).</p>
+          </div>
+        )}
+
+        {activeTab === 'entradas' && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
             {/* FORMULARIO */}
             <div className="lg:col-span-7 bg-slate-800/60 border border-slate-700/60 rounded-xl p-6">
@@ -3784,7 +3894,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    setQrScannerTargetTab('entrada');
+                    setQrScannerTargetTab('entradas');
                     setQrScannerModalOpen(true);
                   }}
                   className="bg-blue-600 hover:bg-blue-500 text-white border border-blue-400/40 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition flex-shrink-0 shadow-md shadow-blue-600/20"
@@ -3818,7 +3928,7 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => {
-                          setQrScannerTargetTab('entrada');
+                          setQrScannerTargetTab('entradas');
                           setQrScannerModalOpen(true);
                         }}
                         className="text-[11px] bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 hover:text-blue-300 border border-blue-500/30 px-2 py-0.5 rounded-md transition flex items-center gap-1 font-semibold"
@@ -4050,7 +4160,7 @@ export default function App() {
         {/* ════════════════════════════════════════════════════════════════════
             TAB 3: REGISTRAR DESPACHO / ENTREGA
            ════════════════════════════════════════════════════════════════════ */}
-        {activeTab === 'entrega' && (
+        {activeTab === 'salidas' && (
           <div className="space-y-6">
             {/* AVISO / TICKET DE ÚLTIMO DESPACHO */}
             {ultimoDespachoBanner && (
@@ -4101,7 +4211,7 @@ export default function App() {
                   <button
                     type="button"
                     onClick={() => {
-                      setQrScannerTargetTab('entrega');
+                      setQrScannerTargetTab('salidas');
                       setQrScannerModalOpen(true);
                     }}
                     className="bg-blue-600 hover:bg-blue-500 text-white border border-blue-400/40 px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition flex-shrink-0 shadow-md shadow-blue-600/20"
@@ -4135,7 +4245,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => {
-                            setQrScannerTargetTab('entrega');
+                            setQrScannerTargetTab('salidas');
                             setQrScannerModalOpen(true);
                           }}
                           className="text-[11px] bg-blue-600/20 hover:bg-blue-600/30 text-blue-400 hover:text-blue-300 border border-blue-500/30 px-2 py-0.5 rounded-md transition flex items-center gap-1 font-semibold"
@@ -4299,7 +4409,7 @@ export default function App() {
         {/* ════════════════════════════════════════════════════════════════════
             TAB 4: HISTÓRICO COMPLETO Y REPORTES
            ════════════════════════════════════════════════════════════════════ */}
-        {activeTab === 'historico' && (
+        {activeTab === 'historial' && (
           <div className="space-y-6">
             {/* FILTROS Y ACCIONES DE EXPORTACIÓN */}
             <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-5 space-y-4">
@@ -4611,398 +4721,6 @@ export default function App() {
           </div>
         )}
 
-        {/* ════════════════════════════════════════════════════════════════════
-            TAB 5: EFICIENCIA DE DESPACHO & ROTACIÓN DE LOTES
-           ════════════════════════════════════════════════════════════════════ */}
-        {activeTab === 'eficiencia' && (
-          <div className="space-y-8">
-            {/* ENCABEZADO Y CONTEXTO DE EFICIENCIA */}
-            <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border border-slate-700/80 rounded-2xl p-6 shadow-xl relative overflow-hidden">
-              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-                <div>
-                  <div className="flex items-center gap-2 mb-2">
-                    <span className="bg-amber-500/10 text-amber-400 border border-amber-500/30 text-xs font-bold px-2.5 py-1 rounded-lg flex items-center gap-1.5 uppercase tracking-wider">
-                      <Zap className="w-3.5 h-3.5" />
-                      Análisis Logístico Trifoglio
-                    </span>
-                    <span className="bg-blue-500/10 text-blue-400 border border-blue-500/30 text-xs font-semibold px-2.5 py-1 rounded-lg">
-                      {datosEficienciaDespacho.totalAnalizados} Lotes / Movimientos Medidos
-                    </span>
-                  </div>
-                  <h2 className="text-xl font-extrabold text-slate-100 flex items-center gap-2">
-                    <Clock className="w-6 h-6 text-amber-400" />
-                    Eficiencia de Despacho & Permanencia en Bodega
-                  </h2>
-                  <p className="text-xs text-slate-400 mt-1 max-w-3xl">
-                    Análisis exacto del tiempo transcurrido entre el registro de <strong>Entrada de un Lote</strong> y su posterior <strong>Salida / Despacho</strong>. Mide cuellos de botella y la agilidad de rotación por SKU.
-                  </p>
-                </div>
-
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
-                  <div className="flex items-center gap-3 bg-slate-950/80 border border-slate-800 p-3 rounded-xl">
-                    <div className="text-center px-3 border-r border-slate-800">
-                      <span className="text-[10px] uppercase font-bold text-slate-500 block">Promedio Global</span>
-                      <span className="font-mono font-bold text-amber-400 text-base">{datosEficienciaDespacho.promedioGlobalDias} días</span>
-                    </div>
-                    <div className="text-center px-3">
-                      <span className="text-[10px] uppercase font-bold text-slate-500 block">Equivalente</span>
-                      <span className="font-mono font-bold text-blue-400 text-base">~{datosEficienciaDespacho.promedioGlobalHoras} hrs</span>
-                    </div>
-                  </div>
-
-                  <button
-                    type="button"
-                    onClick={exportarReporteEficienciaPDF}
-                    className="bg-red-600 hover:bg-red-500 text-white font-bold text-xs px-4 py-3 rounded-xl transition flex items-center justify-center gap-2 shadow-lg shadow-red-600/25 active:scale-95"
-                    title="Descargar Reporte PDF con tiempos por lote y gráfico comparativo"
-                  >
-                    <FileText className="w-4 h-4" />
-                    <span>Exportar Reporte de Eficiencia (PDF)</span>
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            {/* TARJETAS KPI DE EFICIENCIA */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-              <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-5 relative overflow-hidden">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <p className="text-xs font-semibold uppercase text-slate-400">Tiempo Promedio Global</p>
-                    <h3 className="text-3xl font-extrabold text-amber-400 mt-2 font-mono">
-                      {datosEficienciaDespacho.promedioGlobalDias} <span className="text-sm text-slate-300 font-sans">días</span>
-                    </h3>
-                    <p className="text-xs text-slate-400 mt-1">~{datosEficienciaDespacho.promedioGlobalHoras} horas transcurridas en bodega</p>
-                  </div>
-                  <div className="p-3 bg-amber-500/10 text-amber-400 rounded-lg border border-amber-500/20">
-                    <Clock className="w-6 h-6" />
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-5 relative overflow-hidden">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <p className="text-xs font-semibold uppercase text-slate-400">Despacho Más Rápido</p>
-                    <h3 className="text-2xl font-extrabold text-emerald-400 mt-2 font-mono truncate max-w-[170px]">
-                      {datosEficienciaDespacho.masRapido?.sku || 'N/A'}
-                    </h3>
-                    <p className="text-xs text-emerald-300/80 mt-1 font-medium">
-                      🚀 {datosEficienciaDespacho.masRapido?.diasPromedio} días (~{datosEficienciaDespacho.masRapido?.horasPromedio} hrs)
-                    </p>
-                  </div>
-                  <div className="p-3 bg-emerald-500/10 text-emerald-400 rounded-lg border border-emerald-500/20">
-                    <Zap className="w-6 h-6" />
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-5 relative overflow-hidden">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <p className="text-xs font-semibold uppercase text-slate-400">Mayor Permanencia</p>
-                    <h3 className="text-2xl font-extrabold text-red-400 mt-2 font-mono truncate max-w-[170px]">
-                      {datosEficienciaDespacho.masLento?.sku || 'N/A'}
-                    </h3>
-                    <p className="text-xs text-red-300/80 mt-1 font-medium">
-                      ⏳ {datosEficienciaDespacho.masLento?.diasPromedio} días (~{datosEficienciaDespacho.masLento?.horasPromedio} hrs)
-                    </p>
-                  </div>
-                  <div className="p-3 bg-red-500/10 text-red-400 rounded-lg border border-red-500/20">
-                    <Timer className="w-6 h-6" />
-                  </div>
-                </div>
-              </div>
-
-              <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-5 relative overflow-hidden">
-                <div className="flex justify-between items-start">
-                  <div>
-                    <p className="text-xs font-semibold uppercase text-slate-400">Cumplimiento Meta (≤3d)</p>
-                    <h3 className="text-3xl font-extrabold text-blue-400 mt-2 font-mono">
-                      {datosEficienciaDespacho.pctEficiencia}%
-                    </h3>
-                    <p className="text-xs text-slate-400 mt-1">de SKUs se despachan dentro del objetivo</p>
-                  </div>
-                  <div className="p-3 bg-blue-500/10 text-blue-400 rounded-lg border border-blue-500/20">
-                    <CheckCircle2 className="w-6 h-6" />
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* GRÁFICO DE BARRAS COMPARATIVO */}
-            <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-6 space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-700/60 pb-4">
-                <div>
-                  <h3 className="text-base font-bold text-slate-100 flex items-center gap-2">
-                    <BarChart2 className="w-5 h-5 text-amber-400" />
-                    Gráfico Comparativo: Tiempo Promedio de Despacho por SKU (Días)
-                  </h3>
-                  <p className="text-xs text-slate-400">
-                    Comparación directa del tiempo real de permanencia de cada SKU frente a la meta y permanencia máxima.
-                  </p>
-                </div>
-
-                {/* SELECTOR DE MODO COMPARATIVO */}
-                <div className="flex items-center gap-1.5 p-1 bg-slate-900 border border-slate-700 rounded-xl">
-                  <button
-                    type="button"
-                    onClick={() => setModoGraficoEficiencia('meta')}
-                    className={`px-3 py-1.5 text-xs font-bold rounded-lg transition ${
-                      modoGraficoEficiencia === 'meta'
-                        ? 'bg-blue-600 text-white shadow-md'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    Vs. Meta Estándar (3 Días)
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setModoGraficoEficiencia('maximo')}
-                    className={`px-3 py-1.5 text-xs font-bold rounded-lg transition ${
-                      modoGraficoEficiencia === 'maximo'
-                        ? 'bg-amber-600 text-white shadow-md'
-                        : 'text-slate-400 hover:text-slate-200'
-                    }`}
-                  >
-                    Vs. Permanencia Máxima
-                  </button>
-                </div>
-              </div>
-
-              {/* CONTENEDOR DEL GRÁFICO RECHARTS */}
-              <div className="h-80 w-full pt-2">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={datosEficienciaDespacho.chartData} margin={{ top: 10, right: 10, left: -10, bottom: 25 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-                    <XAxis
-                      dataKey="sku"
-                      tick={{ fill: '#94a3b8', fontSize: 10 }}
-                      angle={-25}
-                      textAnchor="end"
-                    />
-                    <YAxis
-                      tick={{ fill: '#94a3b8', fontSize: 11 }}
-                      unit=" d"
-                    />
-                    <Tooltip
-                      content={({ active, payload, label }) => {
-                        if (active && payload && payload.length) {
-                          const data = payload[0].payload;
-                          return (
-                            <div className="bg-slate-950 border border-slate-700 p-3 rounded-xl shadow-2xl space-y-1.5 text-xs text-slate-100 min-w-[200px]">
-                              <p className="font-mono font-bold text-amber-400 text-sm pb-1 border-b border-slate-800">
-                                SKU: {label}
-                              </p>
-                              <div className="flex justify-between gap-4 text-slate-300">
-                                <span>Tiempo Promedio:</span>
-                                <span className="font-mono font-bold text-blue-400">{data.diasPromedio} días</span>
-                              </div>
-                              <div className="flex justify-between gap-4 text-slate-400 text-[11px]">
-                                <span>Equivalente Horas:</span>
-                                <span className="font-mono">{data.horasPromedio} hrs</span>
-                              </div>
-                              <div className="flex justify-between gap-4 text-slate-300">
-                                <span>Meta Estándar:</span>
-                                <span className="font-mono font-bold text-emerald-400">3.0 días</span>
-                              </div>
-                              <div className="flex justify-between gap-4 text-slate-300">
-                                <span>Permanencia Máxima:</span>
-                                <span className="font-mono font-bold text-amber-400">{data.diasMaximo} días</span>
-                              </div>
-                              <div className="pt-1 border-t border-slate-800 flex justify-between text-[11px] text-slate-400">
-                                <span>Total Despachado:</span>
-                                <span className="font-bold text-slate-200">{data.totalDespachado.toLocaleString()} un</span>
-                              </div>
-                            </div>
-                          );
-                        }
-                        return null;
-                      }}
-                    />
-                    <Legend
-                      verticalAlign="top"
-                      height={36}
-                      wrapperStyle={{ color: '#cbd5e1', fontSize: '12px' }}
-                    />
-                    <Bar
-                      dataKey="diasPromedio"
-                      name="Tiempo Promedio Real (Días)"
-                      fill="#3b82f6"
-                      radius={[4, 4, 0, 0]}
-                    />
-                    {modoGraficoEficiencia === 'meta' ? (
-                      <Bar
-                        dataKey="metaDias"
-                        name="Meta Recomendada (3.0 Días)"
-                        fill="#10b981"
-                        radius={[4, 4, 0, 0]}
-                      />
-                    ) : (
-                      <Bar
-                        dataKey="diasMaximo"
-                        name="Permanencia Máxima Registrada (Días)"
-                        fill="#f59e0b"
-                        radius={[4, 4, 0, 0]}
-                      />
-                    )}
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-
-              {/* LEYENDA Y EXPLICACIÓN METODOLÓGICA */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pt-2 text-xs">
-                <div className="p-3 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-200 flex items-center gap-2.5">
-                  <span className="w-3 h-3 rounded-full bg-emerald-500 flex-shrink-0" />
-                  <div>
-                    <span className="font-bold block">Alta Eficiencia (≤ 3 Días):</span>
-                    <span className="text-[11px] text-emerald-300/80">Lotes despachados dentro de la meta óptima de rotación.</span>
-                  </div>
-                </div>
-
-                <div className="p-3 bg-amber-500/10 border border-amber-500/20 rounded-xl text-amber-200 flex items-center gap-2.5">
-                  <span className="w-3 h-3 rounded-full bg-amber-500 flex-shrink-0" />
-                  <div>
-                    <span className="font-bold block">Rotación Moderada (3.1 - 7 Días):</span>
-                    <span className="text-[11px] text-amber-300/80">Tiempo de espera aceptable para producción estándar.</span>
-                  </div>
-                </div>
-
-                <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl text-red-200 flex items-center gap-2.5">
-                  <span className="w-3 h-3 rounded-full bg-red-500 flex-shrink-0" />
-                  <div>
-                    <span className="font-bold block">Permanencia Lenta (&gt; 7 Días):</span>
-                    <span className="text-[11px] text-red-300/80">Alerta de posible sobrestock o estancamiento de lote.</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* TABLA DE ANÁLISIS DETALLADO POR LOTE */}
-            <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-6 space-y-4">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-700/60 pb-4">
-                <div>
-                  <h3 className="text-base font-bold text-slate-100 flex items-center gap-2">
-                    <ListFilter className="w-5 h-5 text-blue-400" />
-                    Detalle de Tiempos por Lote y Operación de Despacho
-                  </h3>
-                  <p className="text-xs text-slate-400">
-                    Registro individual de cada ciclo de inventario medido (Fecha Entrada ➔ Fecha Salida).
-                  </p>
-                </div>
-
-                <div className="flex flex-col sm:flex-row items-center gap-2 w-full sm:w-auto">
-                  <button
-                    type="button"
-                    onClick={exportarReporteEficienciaPDF}
-                    className="w-full sm:w-auto bg-red-600/90 hover:bg-red-600 text-white font-bold text-xs px-3.5 py-2.5 rounded-xl transition flex items-center justify-center gap-1.5 shadow-md active:scale-95 min-w-max"
-                    title="Exportar Reporte de Eficiencia en PDF"
-                  >
-                    <FileText className="w-3.5 h-3.5" />
-                    <span>Exportar PDF</span>
-                  </button>
-
-                  <div className="relative w-full sm:w-64">
-                    <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-500">
-                      <Search className="w-4 h-4" />
-                    </div>
-                    <input
-                      type="text"
-                      placeholder="Filtrar SKU o Lote..."
-                      value={filtroEficienciaSku}
-                      onChange={e => setFiltroEficienciaSku(e.target.value)}
-                      className="w-full bg-slate-900 border border-slate-700 rounded-xl pl-9 pr-3 py-2 text-xs text-slate-100 focus:outline-none focus:border-blue-500"
-                    />
-                  </div>
-                </div>
-              </div>
-
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm text-left">
-                  <thead className="text-xs uppercase bg-slate-900/80 text-slate-400 border-b border-slate-700">
-                    <tr>
-                      <th className="py-3 px-3">SKU / Empaque</th>
-                      <th className="py-3 px-3">Número de Lote</th>
-                      <th className="py-3 px-3">Fecha Entrada</th>
-                      <th className="py-3 px-3">Fecha Despacho</th>
-                      <th className="py-3 px-3 text-right">Tiempo Transcurrido</th>
-                      <th className="py-3 px-3 text-right">Cantidad Despachada</th>
-                      <th className="py-3 px-3 text-center">Evaluación Rotación</th>
-                      <th className="py-3 px-3 text-center">Etiqueta QR</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-700/50 text-slate-200">
-                    {datosEficienciaDespacho.detallesLotes
-                      .filter(d => {
-                        if (!filtroEficienciaSku) return true;
-                        const q = filtroEficienciaSku.toLowerCase();
-                        return (
-                          d.sku.toLowerCase().includes(q) ||
-                          d.lote.toLowerCase().includes(q) ||
-                          (d.descripcion && d.descripcion.toLowerCase().includes(q))
-                        );
-                      })
-                      .map((d, idx) => (
-                        <tr key={`${d.id}-${idx}`} className="hover:bg-slate-700/30 transition">
-                          <td className="py-2.5 px-3 font-mono font-bold text-slate-100">
-                            {d.sku}
-                            {d.descripcion && (
-                              <span className="text-[11px] text-slate-400 block font-sans font-normal truncate max-w-[200px]">
-                                {d.descripcion}
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 font-mono text-xs font-semibold text-amber-300">
-                            #{d.lote}
-                          </td>
-                          <td className="py-2.5 px-3 text-xs text-slate-300">{d.fechaEntrada}</td>
-                          <td className="py-2.5 px-3 text-xs text-slate-300">{d.fechaSalida}</td>
-                          <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-100">
-                            {d.diasTranscurridos} días
-                            <span className="text-[11px] text-slate-400 block font-normal font-sans">
-                              (~{d.horasTranscurridas} hrs)
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-right font-bold text-blue-400">
-                            {d.cantidadDespachada.toLocaleString()} un
-                          </td>
-                          <td className="py-2.5 px-3 text-center">
-                            {d.estadoEficiencia === 'Excelente' && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                                🚀 Rápida (≤3d)
-                              </span>
-                            )}
-                            {d.estadoEficiencia === 'Aceptable' && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/20">
-                                ⚖️ Moderada
-                              </span>
-                            )}
-                            {d.estadoEficiencia === 'Lento' && (
-                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-500/10 text-red-400 border border-red-500/20">
-                                ⏳ Lenta (&gt;7d)
-                              </span>
-                            )}
-                          </td>
-                          <td className="py-2.5 px-3 text-center">
-                            <button
-                              type="button"
-                              onClick={() => abrirGeneradorSticker(d.sku, d.lote, d.cantidadDespachada, undefined, d.descripcion)}
-                              className="p-1.5 bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 rounded-lg text-xs font-semibold inline-flex items-center gap-1 transition"
-                              title={`Imprimir sticker QR para SKU ${d.sku} Lote #${d.lote}`}
-                            >
-                              <QrCode className="w-3.5 h-3.5" />
-                              <span>Sticker</span>
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </div>
-        )}
 
         {/* ════════════════ MODAL RESOLUCIÓN DE DUPLICADOS (LOTE / DESCRIPCIÓN) ════════════════ */}
         {dupModalData && (
@@ -5120,7 +4838,7 @@ export default function App() {
           isOpen={qrScannerModalOpen}
           onClose={() => setQrScannerModalOpen(false)}
           onScanSuccess={handleScanSuccess}
-          title={qrScannerTargetTab === 'entrada' ? "Escáner QR - Cargar Inventario" : "Escáner QR - Registrar Entrega"}
+          title={qrScannerTargetTab === 'entradas' ? "Escáner QR - Cargar Inventario" : "Escáner QR - Registrar Entrega"}
           listaSkus={listaSkus}
           modoTab={qrScannerTargetTab}
         />

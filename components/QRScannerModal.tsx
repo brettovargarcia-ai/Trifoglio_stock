@@ -19,7 +19,7 @@ interface QRScannerModalProps {
   onScanSuccess: (data: ParsedQRData) => void;
   title?: string;
   listaSkus?: string[];
-  modoTab?: 'entrada' | 'entrega';
+  modoTab?: 'entradas' | 'salidas';
 }
 
 export function parseQRText(rawText: string): ParsedQRData {
@@ -77,7 +77,7 @@ export default function QRScannerModal({
   onScanSuccess,
   title = "Escáner de Código QR / Barras",
   listaSkus = [],
-  modoTab = 'entrada'
+  modoTab = 'entradas'
 }: QRScannerModalProps) {
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [isScanning, setIsScanning] = useState(false);
