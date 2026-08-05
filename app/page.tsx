@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useMemo } from 'react';
-import { doc, onSnapshot, setDoc, getDoc, getDocFromServer } from 'firebase/firestore';
+import { doc, onSnapshot, setDoc, getDoc, getDocFromServer, runTransaction, collection, addDoc, query, orderBy, limit } from 'firebase/firestore';
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -57,7 +57,7 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
   };
   console.warn('Firestore Operation Info: ', JSON.stringify(errInfo));
 }
-import { motion } from 'motion/react';
+import { motion, AnimatePresence } from 'motion/react';
 import {
   Package,
   Truck,
@@ -100,7 +100,8 @@ import {
   Zap,
   QrCode,
   Scan,
-  Tag
+  Tag,
+  PieChart as PieChartIcon
 } from 'lucide-react';
 import QRScannerModal, { ParsedQRData } from '@/components/QRScannerModal';
 import QRStickerModal, { QRStickerData } from '@/components/QRStickerModal';
@@ -127,6 +128,17 @@ const EMPAQUES_BASE = [
   '40002249', '40002252', '40002438', '40002483', '40002522', '40002543',
   '40002548', '40002968', '40002974', '40002975', '40002978', '40002982',
   '40003172', '40002969', '40002579', '40003399', '40003286'
+];
+
+const COLORS_PIE = [
+  '#10b981', // emerald-500
+  '#3b82f6', // blue-500
+  '#f59e0b', // amber-500
+  '#8b5cf6', // purple-500
+  '#ec4899', // pink-500
+  '#06b6d4', // cyan-500
+  '#f97316', // orange-500
+  '#64748b'  // slate-500
 ];
 
 const UN_PQ: Record<string, number> = {
@@ -199,17 +211,21 @@ interface Movimiento {
   paquetes?: number;
   destinoONota: string;
   documento?: string;
+  usuarioEmail?: string;
+  usuarioNombre?: string;
 }
 
 interface AccionAuditoria {
   id: string;
   usuarioEmail: string;
   usuarioNombre: string;
+  usuarioAvatar?: string;
   tipoAccion: 'Entrada Registrada' | 'Despacho Generado' | 'Escaneo QR' | 'Ticket Impreso' | 'Reversión' | 'Reporte Exportado' | 'Inicio de Sesión';
   detalle: string;
   fecha: string;
   hora: string;
   badgeColor: 'amber' | 'blue' | 'emerald' | 'purple' | 'cyan' | 'red';
+  createdAt?: string;
 }
 
 // ── COMPONENTE DE LOGO VECTORIAL PROFESIONAL DE TRIFOGLIO EC ────────────────
@@ -634,42 +650,11 @@ export default function App() {
     localStorage.removeItem('tf_user_session');
   };
 
-  // ── ESTADOS PRINCIPALES DE BODEGA & AUDITORÍA ────────────────────────────────
-  const [stock, setStock] = useState<Record<string, number>>(() => {
-    if (typeof window === 'undefined') return {};
-    try {
-      const wasPurged = localStorage.getItem('tf_app_purged_clean_v10');
-      if (!wasPurged) return {};
-      const saved = localStorage.getItem('tf_stock');
-      return saved ? JSON.parse(saved) : {};
-    } catch {
-      return {};
-    }
-  });
-
-  const [movimientos, setMovimientos] = useState<Movimiento[]>(() => {
-    if (typeof window === 'undefined') return [];
-    try {
-      const wasPurged = localStorage.getItem('tf_app_purged_clean_v10');
-      if (!wasPurged) return [];
-      const saved = localStorage.getItem('tf_movimientos');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const [accionesAuditoria, setAccionesAuditoria] = useState<AccionAuditoria[]>(() => {
-    if (typeof window === 'undefined') return [];
-    try {
-      const wasPurged = localStorage.getItem('tf_app_purged_clean_v10');
-      if (!wasPurged) return [];
-      const saved = localStorage.getItem('tf_acciones_auditoria');
-      return saved ? JSON.parse(saved) : [];
-    } catch {
-      return [];
-    }
-  });
+  // ── ESTADOS PRINCIPALES DE BODEGA & AUDITORÍA (Fuente de la Verdad Global: Firestore) ──
+  const [stock, setStock] = useState<Record<string, number>>({});
+  const [movimientos, setMovimientos] = useState<Movimiento[]>([]);
+  const [accionesAuditoria, setAccionesAuditoria] = useState<AccionAuditoria[]>([]);
+  const [isAuditExpanded, setIsAuditExpanded] = useState<boolean>(true);
 
   // Helper de sincronización en tiempo real con Firebase Firestore
   const guardarEnFirestore = async (
@@ -689,7 +674,7 @@ export default function App() {
     }
   };
 
-  const registrarAccionAuditoria = (
+  const registrarAccionAuditoria = async (
     tipoAccion: AccionAuditoria['tipoAccion'],
     detalle: string,
     badgeColor: AccionAuditoria['badgeColor'] = 'blue',
@@ -697,24 +682,39 @@ export default function App() {
   ) => {
     const session = sessionOverriding || userSession;
     if (!session) return;
+    const nowIso = new Date().toISOString();
+    const initials = session.avatar || session.nombre?.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'US';
+    const idStr = getActionId();
     const nuevaAccion: AccionAuditoria = {
-      id: getActionId(),
+      id: idStr,
       usuarioEmail: session.usuario,
       usuarioNombre: session.nombre,
+      usuarioAvatar: initials,
       tipoAccion,
       detalle,
       fecha: hoy(),
       hora: horaActual(),
-      badgeColor
+      badgeColor,
+      createdAt: nowIso
     };
-    setAccionesAuditoria(prev => {
-      const actualizada = [nuevaAccion, ...prev].slice(0, 50);
-      try {
-        localStorage.setItem('tf_acciones_auditoria', JSON.stringify(actualizada));
-      } catch {}
-      guardarEnFirestore(undefined, undefined, actualizada);
-      return actualizada;
-    });
+
+    setAccionesAuditoria(prev => [nuevaAccion, ...prev].slice(0, 50));
+
+    try {
+      await addDoc(collection(db, 'auditoria'), {
+        usuarioEmail: session.usuario,
+        usuarioNombre: session.nombre,
+        usuarioAvatar: initials,
+        tipoAccion,
+        detalle,
+        fecha: hoy(),
+        hora: horaActual(),
+        badgeColor,
+        createdAt: nowIso
+      });
+    } catch (err) {
+      console.warn('Error al guardar registro en la colección auditoria de Firestore:', err);
+    }
   };
 
   const ultimasAccionesUsuario = useMemo(() => {
@@ -1025,9 +1025,9 @@ export default function App() {
     return () => unsubscribe();
   }, []);
 
-  // Sincronización en tiempo real con Firebase Firestore
+  // Sincronización en tiempo real con Firebase Firestore (Source of Truth Global)
   useEffect(() => {
-    let unsubscribe: () => void;
+    let unsubscribe: (() => void) | undefined;
     try {
       const docRef = doc(db, 'wms_data', 'current');
       unsubscribe = onSnapshot(docRef, (docSnap) => {
@@ -1048,29 +1048,46 @@ export default function App() {
     };
   }, []);
 
-  // Guardar en localStorage
+  // Sincronización en tiempo real con la colección global 'auditoria' de Firestore (Límite a 50 registros)
   useEffect(() => {
-    if (!isMounted) return;
-    localStorage.setItem('tf_stock', JSON.stringify(stock));
-  }, [stock, isMounted]);
+    let unsubscribe: (() => void) | undefined;
+    try {
+      const q = query(
+        collection(db, 'auditoria'),
+        orderBy('createdAt', 'desc'),
+        limit(50)
+      );
+      unsubscribe = onSnapshot(q, (snapshot) => {
+        const items: AccionAuditoria[] = [];
+        snapshot.forEach((docSnap) => {
+          const data = docSnap.data();
+          items.push({
+            id: docSnap.id,
+            usuarioEmail: data.usuarioEmail || 'usuario@trifoglio.ec',
+            usuarioNombre: data.usuarioNombre || 'Usuario',
+            usuarioAvatar: data.usuarioAvatar || data.usuarioNombre?.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase() || 'US',
+            tipoAccion: data.tipoAccion || 'Inicio de Sesión',
+            detalle: data.detalle || '',
+            fecha: data.fecha || '',
+            hora: data.hora || '',
+            badgeColor: data.badgeColor || 'blue',
+            createdAt: data.createdAt
+          });
+        });
+        if (items.length > 0) {
+          setAccionesAuditoria(items);
+        }
+      }, (err) => {
+        console.warn('Error al escuchar la colección de auditoría en Firestore:', err);
+      });
+    } catch (err) {
+      console.warn('Error al configurar query de auditoría:', err);
+    }
 
-  useEffect(() => {
-    if (!isMounted) return;
-    localStorage.setItem('tf_movimientos', JSON.stringify(movimientos));
-    
-    // Sincronizar compatibilidad con despachos anteriores
-    const despachosFormato = movimientos
-      .filter(m => m.tipo === 'salida')
-      .map(m => ({
-        id: m.id,
-        fecha: m.fecha,
-        hora: m.hora,
-        sku: m.sku,
-        cantidad: m.cantidad,
-        destino: m.destinoONota
-      }));
-    localStorage.setItem('tf_despachos', JSON.stringify(despachosFormato));
-  }, [movimientos, isMounted]);
+    return () => {
+      if (unsubscribe) unsubscribe();
+    };
+  }, []);
 
   // Helpers de fecha y hora
   const hoy = () => new Date().toISOString().split('T')[0];
@@ -1228,7 +1245,9 @@ export default function App() {
       descripcion,
       cantidad: unidades,
       paquetes,
-      destinoONota: nota || (lote ? `Ingreso Lote #${lote}` : 'Ingreso de Inventario')
+      destinoONota: nota || (lote ? `Ingreso Lote #${lote}` : 'Ingreso de Inventario'),
+      usuarioEmail: userSession?.usuario || auth.currentUser?.email || undefined,
+      usuarioNombre: userSession?.nombre || undefined
     };
 
     const nuevoStock = {
@@ -1331,7 +1350,9 @@ export default function App() {
       sku: salSku,
       cantidad: val,
       destinoONota: destinoFinal,
-      documento: salDoc.trim()
+      documento: salDoc.trim(),
+      usuarioEmail: userSession?.usuario || auth.currentUser?.email || undefined,
+      usuarioNombre: userSession?.nombre || undefined
     };
 
     const stockActualNum = stock[salSku] || 0;
@@ -1441,6 +1462,45 @@ export default function App() {
       }))
       .sort((a, b) => b.cantidad - a.cantidad)
       .slice(0, 10);
+  }, [stock]);
+
+  // Datos para gráfico tipo Pie: Distribución de stock total por SKU
+  const datosStockPieChart = useMemo(() => {
+    const items = Object.entries(stock)
+      .filter(([, cant]) => cant > 0)
+      .map(([sku, cant]) => ({
+        name: sku,
+        sku,
+        value: cant,
+        cantidad: cant
+      }))
+      .sort((a, b) => b.value - a.value);
+
+    const total = items.reduce((acc, item) => acc + item.value, 0);
+    if (total === 0) return [];
+
+    if (items.length > 7) {
+      const topSkus = items.slice(0, 6);
+      const otrosCant = items.slice(6).reduce((acc, item) => acc + item.value, 0);
+      return [
+        ...topSkus.map(item => ({
+          ...item,
+          porcentaje: Number(((item.value / total) * 100).toFixed(1))
+        })),
+        {
+          name: 'Otros SKUs',
+          sku: 'Otros',
+          value: otrosCant,
+          cantidad: otrosCant,
+          porcentaje: Number(((otrosCant / total) * 100).toFixed(1))
+        }
+      ];
+    }
+
+    return items.map(item => ({
+      ...item,
+      porcentaje: Number(((item.value / total) * 100).toFixed(1))
+    }));
   }, [stock]);
 
   const datosEntregasPorSku = useMemo(() => {
@@ -3218,97 +3278,144 @@ export default function App() {
               </div>
             )}
 
-            {/* SECCIÓN DE AUDITORÍA PERSONAL: ÚLTIMAS 5 ACCIONES DE LA SESIÓN */}
-            <div className="bg-slate-800/60 border border-slate-700/60 rounded-2xl p-5 shadow-lg">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4 pb-3 border-b border-slate-700/60">
+            {/* SECCIÓN DE AUDITORÍA GLOBAL EN TIEMPO REAL (PANEL DESPLEGABLE) */}
+            <div className="bg-slate-800/70 border border-slate-700/70 rounded-2xl shadow-lg overflow-hidden transition-all duration-300">
+              {/* Header interactivo colapsable */}
+              <button
+                type="button"
+                onClick={() => setIsAuditExpanded(prev => !prev)}
+                className="w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left bg-slate-800/90 hover:bg-slate-800 transition border-b border-slate-700/60 focus:outline-none group"
+              >
                 <div className="flex items-center gap-3">
-                  <div className="p-2.5 bg-blue-500/10 text-blue-400 rounded-xl border border-blue-500/20">
-                    <ShieldCheck className="w-5 h-5" />
+                  <div className="p-2.5 bg-blue-500/10 text-blue-400 rounded-xl border border-blue-500/20 flex items-center justify-center group-hover:bg-blue-500/20 transition">
+                    <ShieldCheck className="w-5 h-5 text-blue-400" />
                   </div>
                   <div>
-                    <h2 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-                      Auditoría Personal — Actividad Reciente
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20 font-medium">
-                        Últimas 5 acciones
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h2 className="text-sm sm:text-base font-bold text-slate-100">
+                        Auditoría Global — Actividad en Tiempo Real
+                      </h2>
+                      <span className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                        En vivo ({accionesAuditoria.length} registros)
                       </span>
-                    </h2>
-                    <p className="text-xs text-slate-400">
-                      Registro de operaciones realizadas por{' '}
-                      <strong className="text-slate-200">{userSession?.nombre || 'ti'}</strong> ({userSession?.rol || 'Usuario de Sesión'})
+                    </div>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Centralización global de logins, movimientos y actividades de todos los operadores conectados
                     </p>
                   </div>
                 </div>
 
-                <div className="text-right text-xs text-slate-400 hidden sm:block">
-                  <span className="inline-flex items-center gap-1.5 bg-slate-900/80 px-3 py-1.5 rounded-lg border border-slate-700/80">
-                    <User className="w-3.5 h-3.5 text-emerald-400" />
-                    <span className="font-mono text-slate-300">{userSession?.usuario}</span>
-                  </span>
+                <div className="flex items-center gap-2">
+                  <div className="text-right text-xs text-slate-400 hidden md:block mr-2">
+                    <span className="inline-flex items-center gap-1.5 bg-slate-900/80 px-3 py-1.5 rounded-lg border border-slate-700/80">
+                      <User className="w-3.5 h-3.5 text-blue-400" />
+                      <span className="font-mono text-slate-300">{userSession?.nombre || 'Sesión Activa'}</span>
+                    </span>
+                  </div>
+                  <div className="p-2 rounded-lg bg-slate-900/80 border border-slate-700 text-slate-300 group-hover:text-white transition">
+                    {isAuditExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                  </div>
                 </div>
-              </div>
+              </button>
 
-              {ultimasAccionesUsuario.length === 0 ? (
-                <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-6 text-center">
-                  <Clock className="w-8 h-8 text-slate-600 mx-auto mb-2 animate-pulse" />
-                  <p className="text-xs font-semibold text-slate-300">Sin acciones registradas aún en esta sesión</p>
-                  <p className="text-[11px] text-slate-500 mt-1 max-w-md mx-auto">
-                    Tus operaciones (entradas registradas, despachos generados, escaneo de códigos o reportes exportados) se mostrarán automáticamente aquí para tu auditoría personal.
-                  </p>
-                </div>
-              ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-                  {ultimasAccionesUsuario.map((act, idx) => {
-                    let badgeBg = 'bg-blue-500/10 text-blue-400 border-blue-500/20';
-                    let icon = <CheckCircle2 className="w-3.5 h-3.5 text-blue-400" />;
-
-                    if (act.badgeColor === 'amber') {
-                      badgeBg = 'bg-amber-500/10 text-amber-400 border-amber-500/20';
-                      icon = <ArrowDownRight className="w-3.5 h-3.5 text-amber-400" />;
-                    } else if (act.badgeColor === 'emerald') {
-                      badgeBg = 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
-                      icon = <QrCode className="w-3.5 h-3.5 text-emerald-400" />;
-                    } else if (act.badgeColor === 'purple') {
-                      badgeBg = 'bg-purple-500/10 text-purple-400 border-purple-500/20';
-                      icon = <Printer className="w-3.5 h-3.5 text-purple-400" />;
-                    } else if (act.badgeColor === 'cyan') {
-                      badgeBg = 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20';
-                      icon = <FileText className="w-3.5 h-3.5 text-cyan-400" />;
-                    } else if (act.badgeColor === 'red') {
-                      badgeBg = 'bg-red-500/10 text-red-400 border-red-500/20';
-                      icon = <RotateCcw className="w-3.5 h-3.5 text-red-400" />;
-                    } else {
-                      icon = <Truck className="w-3.5 h-3.5 text-blue-400" />;
-                    }
-
-                    return (
-                      <motion.div
-                        key={act.id}
-                        initial={{ opacity: 0, y: 8 }}
-                        animate={{ opacity: 1, y: 0 }}
-                        transition={{ duration: 0.2, delay: idx * 0.04 }}
-                        className="bg-slate-900/90 border border-slate-700/70 hover:border-slate-600 rounded-xl p-3 flex flex-col justify-between transition shadow-sm"
-                      >
-                        <div>
-                          <div className="flex items-center justify-between gap-1 mb-2">
-                            <span className={`inline-flex items-center gap-1 text-[10px] px-2 py-0.5 rounded-full font-bold border ${badgeBg}`}>
-                              {icon}
-                              {act.tipoAccion}
-                            </span>
-                            <span className="text-[10px] font-mono text-slate-500">{act.hora}</span>
-                          </div>
-                          <p className="text-xs font-medium text-slate-200 line-clamp-2 leading-snug">
-                            {act.detalle}
+              {/* Contenido colapsable con animación fluida */}
+              <AnimatePresence initial={false}>
+                {isAuditExpanded && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.3, ease: 'easeInOut' }}
+                    className="overflow-hidden"
+                  >
+                    <div className="p-4 sm:p-5">
+                      {accionesAuditoria.length === 0 ? (
+                        <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-8 text-center">
+                          <Clock className="w-8 h-8 text-slate-600 mx-auto mb-2 animate-pulse" />
+                          <p className="text-xs font-semibold text-slate-300">No hay actividad registrada aún en la plataforma</p>
+                          <p className="text-[11px] text-slate-500 mt-1 max-w-md mx-auto">
+                            Las operaciones de inventario, escaneos QR, inicios de sesión y reportes de todos los usuarios se transmiten instantáneamente en tiempo real.
                           </p>
                         </div>
-                        <div className="mt-2 pt-2 border-t border-slate-800 flex items-center justify-between text-[10px] text-slate-500">
-                          <span className="truncate">{act.fecha}</span>
-                          <span className="font-mono text-slate-400 font-semibold">#{idx + 1}</span>
+                      ) : (
+                        <div className="max-h-[400px] overflow-y-auto pr-1 space-y-2.5 custom-scrollbar">
+                          {accionesAuditoria.map((act, idx) => {
+                            let badgeBg = 'bg-blue-500/10 text-blue-400 border-blue-500/20';
+                            let icon = <CheckCircle2 className="w-3.5 h-3.5 text-blue-400" />;
+
+                            if (act.badgeColor === 'amber') {
+                              badgeBg = 'bg-amber-500/10 text-amber-400 border-amber-500/20';
+                              icon = <ArrowDownRight className="w-3.5 h-3.5 text-amber-400" />;
+                            } else if (act.badgeColor === 'emerald') {
+                              badgeBg = 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
+                              icon = <QrCode className="w-3.5 h-3.5 text-emerald-400" />;
+                            } else if (act.badgeColor === 'purple') {
+                              badgeBg = 'bg-purple-500/10 text-purple-400 border-purple-500/20';
+                              icon = <Printer className="w-3.5 h-3.5 text-purple-400" />;
+                            } else if (act.badgeColor === 'cyan') {
+                              badgeBg = 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20';
+                              icon = <FileText className="w-3.5 h-3.5 text-cyan-400" />;
+                            } else if (act.badgeColor === 'red') {
+                              badgeBg = 'bg-red-500/10 text-red-400 border-red-500/20';
+                              icon = <RotateCcw className="w-3.5 h-3.5 text-red-400" />;
+                            } else {
+                              icon = <Truck className="w-3.5 h-3.5 text-blue-400" />;
+                            }
+
+                            const avatarTxt = act.usuarioAvatar || act.usuarioNombre?.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'US';
+
+                            return (
+                              <motion.div
+                                key={act.id || idx}
+                                initial={{ opacity: 0, y: 6 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                transition={{ duration: 0.2, delay: Math.min(idx * 0.02, 0.25) }}
+                                className="bg-slate-900/80 border border-slate-700/60 hover:border-slate-600 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition shadow-sm"
+                              >
+                                {/* Avatar y datos del Usuario */}
+                                <div className="flex items-center gap-3 min-w-[210px]">
+                                  <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 text-blue-400 text-xs font-bold flex items-center justify-center shrink-0 shadow-inner">
+                                    {avatarTxt}
+                                  </div>
+                                  <div className="truncate">
+                                    <p className="text-xs font-semibold text-slate-200 truncate">
+                                      {act.usuarioNombre || 'Usuario'}
+                                    </p>
+                                    <p className="text-[10px] text-slate-400 font-mono truncate">
+                                      {act.usuarioEmail}
+                                    </p>
+                                  </div>
+                                </div>
+
+                                {/* Badge Tipo de Acción & Detalle */}
+                                <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center gap-2">
+                                  <span className={`inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1 rounded-full font-bold border shrink-0 w-fit ${badgeBg}`}>
+                                    {icon}
+                                    {act.tipoAccion}
+                                  </span>
+                                  <p className="text-xs text-slate-300 font-medium truncate sm:whitespace-normal sm:line-clamp-1">
+                                    {act.detalle}
+                                  </p>
+                                </div>
+
+                                {/* Marca de tiempo (Fecha & Hora) — Solo Lectura */}
+                                <div className="flex items-center justify-between sm:justify-end gap-3 text-[11px] text-slate-400 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-800/80">
+                                  <span className="inline-flex items-center gap-1 font-mono text-slate-300 font-medium">
+                                    <Clock className="w-3 h-3 text-slate-500" />
+                                    {act.hora}
+                                  </span>
+                                  <span className="text-slate-500 text-[10px] font-mono hidden lg:inline">{act.fecha}</span>
+                                </div>
+                              </motion.div>
+                            );
+                          })}
                         </div>
-                      </motion.div>
-                    );
-                  })}
-                </div>
-              )}
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
             </div>
 
             {/* MONITOREO DE STOCK POR SKU Y GRÁFICOS */}
@@ -3506,6 +3613,70 @@ export default function App() {
                           <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#f1f5f9', borderRadius: '8px' }} />
                           <Bar dataKey="cantidad" fill="#10b981" radius={[0, 4, 4, 0]} />
                         </BarChart>
+                      </ResponsiveContainer>
+                    </div>
+                  ) : (
+                    <p className="text-xs text-slate-500 text-center py-10">Sin stock registrado</p>
+                  )}
+                </div>
+
+                {/* GRÁFICO TIPO PIE: DISTRIBUCIÓN DE STOCK TOTAL POR SKU */}
+                <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-5">
+                  <div className="flex items-center justify-between mb-3">
+                    <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
+                      <PieChartIcon className="w-4 h-4 text-emerald-400" />
+                      Distribución del Stock por SKU
+                    </h3>
+                    <span className="text-[10px] font-semibold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded border border-emerald-500/20">
+                      Volumen Bodega
+                    </span>
+                  </div>
+                  {datosStockPieChart.length > 0 ? (
+                    <div className="h-64 w-full">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart margin={{ top: 0, right: 0, bottom: 0, left: 0 }}>
+                          <Pie
+                            data={datosStockPieChart}
+                            cx="50%"
+                            cy="45%"
+                            innerRadius={45}
+                            outerRadius={70}
+                            paddingAngle={3}
+                            dataKey="value"
+                            nameKey="name"
+                          >
+                            {datosStockPieChart.map((entry, index) => (
+                              <Cell
+                                key={`cell-${entry.sku}-${index}`}
+                                fill={COLORS_PIE[index % COLORS_PIE.length]}
+                                stroke="#1e293b"
+                                strokeWidth={2}
+                              />
+                            ))}
+                          </Pie>
+                          <Tooltip
+                            formatter={(value: any, name: any, props: any) => [
+                              `${Number(value).toLocaleString()} un (${props.payload.porcentaje}%)`,
+                              props.payload.name
+                            ]}
+                            contentStyle={{
+                              backgroundColor: '#0f172a',
+                              borderColor: '#334155',
+                              color: '#f1f5f9',
+                              borderRadius: '8px',
+                              fontSize: '12px'
+                            }}
+                          />
+                          <Legend
+                            verticalAlign="bottom"
+                            height={40}
+                            formatter={(value, entry: any) => (
+                              <span className="text-[11px] text-slate-300 font-medium">
+                                {value} ({entry.payload.porcentaje}%)
+                              </span>
+                            )}
+                          />
+                        </PieChart>
                       </ResponsiveContainer>
                     </div>
                   ) : (
