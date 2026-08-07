@@ -2662,14 +2662,11 @@ export default function App() {
               {/* BOTÓN ESTÁNDAR REGISTRO RÁPIDO GOOGLE */}
               <button
                 type="button"
-                onClick={() => {
-                  if (customGoogleEmail.trim()) {
-                    handleGoogleAuth(customGoogleEmail);
-                  } else {
-                    setShowGoogleModal(true);
-                  }
-                }}
+                onClick={() => handleGoogleAuth(true)}
                 disabled={isLoggingIn}
+                className="w-full bg-white hover:bg-slate-100 text-slate-900 font-bold py-2.5 px-4 rounded-xl shadow-md border border-slate-200 transition flex items-center justify-center gap-2.5 text-xs active:scale-[0.99] disabled:opacity-75"
+              >
+                                
                 className="w-full bg-white hover:bg-slate-100 text-slate-900 font-bold py-2.5 px-4 rounded-xl shadow-md border border-slate-200 transition flex items-center justify-center gap-2.5 text-xs active:scale-[0.99] disabled:opacity-75"
               >
                 <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24">
