@@ -481,7 +481,7 @@ export default function App() {
       const user = result.user;
 
       const uid = user.uid;
-      const email = (user.email || selectedEmail?.trim() || customGoogleEmail.trim() || '').toLowerCase();
+      const email = (user.email || '').toLowerCase();
 
       if (!email) {
         try { await signOut(auth); } catch {}
@@ -543,7 +543,7 @@ export default function App() {
         return;
       }
 
-      const name = userData?.nombre || user.displayName || selectedName?.trim() || email.split('@')[0];
+      let name = userData?.nombre || user.displayName || email.split('@')[0];
       const rol = userData?.rol || 'Operador (Google)';
       const initials = name.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase() || 'G';
 
