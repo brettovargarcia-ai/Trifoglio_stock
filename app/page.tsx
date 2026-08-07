@@ -40,7 +40,7 @@ interface FirestoreErrorInfo {
 
 function handleFirestoreError(error: unknown, operationType: OperationType, path: string | null) {
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: error instanceof Error ? (error as Error).message : String(error),
     authInfo: {
       userId: auth.currentUser?.uid,
       email: auth.currentUser?.email,
@@ -59,7 +59,6 @@ function handleFirestoreError(error: unknown, operationType: OperationType, path
 }
 import { motion, AnimatePresence } from 'motion/react';
 import {
-  Package,
   Truck,
   PlusCircle,
   BarChart2,
@@ -70,10 +69,8 @@ import {
   FileText,
   AlertTriangle,
   CheckCircle2,
-  ArrowUpRight,
   ArrowDownRight,
   RotateCcw,
-  Trash2,
   Calendar,
   Box,
   TrendingUp,
@@ -92,14 +89,11 @@ import {
   Phone,
   UserPlus,
   Smartphone,
-  Sparkles,
   ArrowRight,
   Mail,
   Clock,
-  Timer,
   Zap,
   QrCode,
-  Scan,
   Tag,
   PieChart as PieChartIcon
 } from 'lucide-react';
@@ -342,8 +336,7 @@ export default function App() {
   // Google Registration / Login Modal
   const [showGoogleModal, setShowGoogleModal] = useState(false);
   const [customGoogleEmail, setCustomGoogleEmail] = useState('');
-  const [customGoogleName, setCustomGoogleName] = useState('');
-
+  
   // Teléfono Registration / Login State
   const [regNombrePhone, setRegNombrePhone] = useState('');
   const [regCountryCode, setRegCountryCode] = useState('+593');
@@ -389,8 +382,8 @@ export default function App() {
         authUid = userCred.user.uid;
         authEmail = userCred.user.email || userClean;
         isAuthenticated = true;
-      } catch (authErr: any) {
-        console.warn('Firebase Auth fallback:', authErr?.message || authErr);
+      } catch (authErr: unknown) {
+        console.warn('Firebase Auth fallback:', (authErr as Error)?.message || authErr);
 
         // 2. Verificar si es un usuario Demo preconfigurado
         const foundDemo = DEMO_USERS.find(
@@ -413,14 +406,14 @@ export default function App() {
       if (authUid) {
         try {
           userDocSnap = await getDoc(doc(db, 'users', authUid));
-        } catch (fsErr) {
+        } catch (fsErr: unknown) {
           console.warn('Error consultando Firestore por UID:', fsErr);
         }
       }
       if ((!userDocSnap || !userDocSnap.exists()) && authEmail) {
         try {
           userDocSnap = await getDoc(doc(db, 'users', authEmail.toLowerCase()));
-        } catch (fsErr) {
+        } catch (fsErr: unknown) {
           console.warn('Error consultando Firestore por Email:', fsErr);
         }
       }
@@ -463,7 +456,7 @@ export default function App() {
       setUserSession(sessionObj);
       localStorage.setItem('tf_user_session', JSON.stringify(sessionObj));
       registrarAccionAuditoria('Inicio de Sesión', `Acceso al sistema como ${sessionObj.nombre} (${sessionObj.rol})`, 'emerald', sessionObj);
-    } catch (err: any) {
+    } catch (err: unknown) {
       console.error('Error durante el login:', err);
       try { await signOut(auth); } catch {}
       localStorage.removeItem('tf_user_session');
@@ -509,14 +502,14 @@ export default function App() {
       if (uid) {
         try {
           userDocSnap = await getDoc(doc(db, 'users', uid));
-        } catch (fsErr) {
+        } catch (fsErr: unknown) {
           console.warn('Error consultando Firestore por UID (Google):', fsErr);
         }
       }
       if ((!userDocSnap || !userDocSnap.exists()) && email) {
         try {
           userDocSnap = await getDoc(doc(db, 'users', email));
-        } catch (fsErr) {
+        } catch (fsErr: unknown) {
           console.warn('Error consultando Firestore por Email (Google):', fsErr);
         }
       }
@@ -546,7 +539,7 @@ export default function App() {
         return;
       }
 
-      const name = userData?.nombre || user.displayName || selectedName?.trim() || customGoogleName.trim() || email.split('@')[0];
+      const name = userData?.nombre || user.displayName || selectedName?.trim() || email.split('@')[0];
       const rol = userData?.rol || 'Operador (Google)';
       const initials = name.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase() || 'G';
 
@@ -562,8 +555,8 @@ export default function App() {
       localStorage.setItem('tf_user_session', JSON.stringify(sessionObj));
       registrarAccionAuditoria('Inicio de Sesión', `Acceso autenticado con Google como ${sessionObj.nombre}`, 'emerald', sessionObj);
       setShowGoogleModal(false);
-    } catch (err: any) {
-      console.warn('Google Popup SignIn error/fallback:', err?.message || err);
+    } catch (err: unknown) {
+      console.warn('Google Popup SignIn error/fallback:', (err as Error)?.message || err);
       try { await signOut(auth); } catch {}
       localStorage.removeItem('tf_user_session');
       setUserSession(null);
@@ -618,15 +611,15 @@ export default function App() {
           metodo: 'phone',
           createdAt: new Date().toISOString()
         }, { merge: true });
-      } catch (fsErr) {
+      } catch (fsErr: unknown) {
         console.warn('Error al guardar usuario por teléfono:', fsErr);
       }
 
       setUserSession(sessionObj);
       localStorage.setItem('tf_user_session', JSON.stringify(sessionObj));
       registrarAccionAuditoria('Inicio de Sesión', `Acceso autenticado vía SMS: ${sessionObj.nombre}`, 'emerald', sessionObj);
-    } catch (err: any) {
-      setLoginError('Error al verificar código: ' + err.message);
+    } catch (err: unknown) {
+      setLoginError('Error al verificar código: ' + (err as Error).message);
     } finally {
       setIsLoggingIn(false);
     }
@@ -662,9 +655,9 @@ export default function App() {
     try {
       const userCred = await createUserWithEmailAndPassword(auth, emailClean, passClean);
       uid = userCred.user.uid;
-    } catch (authErr: any) {
-      console.warn('Firebase Auth user creation info:', authErr?.message || authErr);
-      setLoginError('No se pudo crear la cuenta: ' + (authErr?.message || 'error desconocido.'));
+    } catch (authErr: unknown) {
+      console.warn('Firebase Auth user creation info:', (authErr as Error)?.message || authErr);
+      setLoginError('No se pudo crear la cuenta: ' + ((authErr as Error)?.message || 'error desconocido.'));
       setIsLoggingIn(false);
       return;
     }
@@ -686,7 +679,7 @@ export default function App() {
         activo: true,
         createdAt: new Date().toISOString()
       });
-    } catch (fsErr: any) {
+    } catch (fsErr: unknown) {
       console.error('Error al crear documento de usuario en Firestore:', fsErr);
       setLoginError('Error al crear el perfil de usuario. Por favor intenta de nuevo más tarde.');
       setIsLoggingIn(false);
@@ -730,14 +723,15 @@ export default function App() {
     nuevasAcciones?: AccionAuditoria[]
   ) => {
     try {
-      const docRef = doc(db, 'stock', 'general');
+      const docRef = doc(db, 'wms_data', 'general');
       const payload: Record<string, any> = { updatedAt: new Date().toISOString() };
       if (nuevoStock !== undefined) payload.stock = nuevoStock;
       if (nuevosMovs !== undefined) payload.movimientos = nuevosMovs;
       if (nuevasAcciones !== undefined) payload.accionesAuditoria = nuevasAcciones;
       await setDoc(docRef, payload, { merge: true });
-    } catch (err) {
+    } catch (err: unknown) {
       console.warn('Sync con Firestore:', err);
+      alert(`Error al guardar en el servidor: ${(err as Error).message || 'Sin permisos o desconectado'}`);
     }
   };
 
@@ -779,7 +773,7 @@ export default function App() {
         badgeColor,
         createdAt: nowIso
       });
-    } catch (err) {
+    } catch (err: unknown) {
       console.warn('Error al guardar registro en la colección auditoria de Firestore:', err);
     }
   };
@@ -794,9 +788,7 @@ export default function App() {
   const [activeTab, setActiveTab] = useState<'dashboard' | 'inventario' | 'entradas' | 'salidas' | 'historial' | 'auditoria'>('dashboard');
   const [expandedMovs, setExpandedMovs] = useState<Record<number, boolean>>({});
   const [expandedSkus, setExpandedSkus] = useState<Record<string, boolean>>({});
-  const [filtroEficienciaSku, setFiltroEficienciaSku] = useState('');
-  const [modoGraficoEficiencia, setModoGraficoEficiencia] = useState<'meta' | 'maximo'>('meta');
-  const [ultimoDespachoBanner, setUltimoDespachoBanner] = useState<{
+      const [ultimoDespachoBanner, setUltimoDespachoBanner] = useState<{
     mov: Movimiento;
     stockRestante: number;
   } | null>(null);
@@ -883,20 +875,8 @@ export default function App() {
   };
 
   // ── ESTADO Y LÓGICA PARA LIMPIAR DATOS DE PRUEBA ───────────────────────────
-  const [showClearDataModal, setShowClearDataModal] = useState(false);
-
-  const handleLimpiarDatos = () => {
-    setStock({});
-    setMovimientos([]);
-    localStorage.removeItem('tf_stock');
-    localStorage.removeItem('tf_movimientos');
-    localStorage.removeItem('tf_despachos');
-    guardarEnFirestore({}, [], []);
-    setShowClearDataModal(false);
-    setScanToast('✨ Se han borrado todos los datos de prueba. La aplicación está totalmente limpia para producción y sincronizada en Firebase.');
-    setTimeout(() => setScanToast(null), 6000);
-  };
-
+  
+  
   // ── IMPRIMIR TICKET DE DESPACHO PARA TRANSPORTISTA (PDF) ────────────────────
   const imprimirTicketTransportista = (mov: Movimiento, stockRestanteForzado?: number) => {
     const doc = new jsPDF({
@@ -1056,9 +1036,9 @@ export default function App() {
   useEffect(() => {
     async function testConnection() {
       try {
-        await getDocFromServer(doc(db, 'stock', 'general'));
-      } catch (error) {
-        if (error instanceof Error && error.message.includes('the client is offline')) {
+        await getDocFromServer(doc(db, 'wms_data', 'general'));
+      } catch (error: unknown) {
+        if (error instanceof Error && (error as Error).message.includes('the client is offline')) {
           console.warn('Conexión Firestore: El cliente está en modo fuera de línea.');
         }
       }
@@ -1096,7 +1076,7 @@ export default function App() {
   useEffect(() => {
     let unsubscribe: (() => void) | undefined;
     try {
-      const docRef = doc(db, 'stock', 'general');
+      const docRef = doc(db, 'wms_data', 'general');
       unsubscribe = onSnapshot(docRef, (docSnap) => {
         if (docSnap.exists()) {
           const data = docSnap.data();
@@ -1105,9 +1085,9 @@ export default function App() {
           if (data.accionesAuditoria) setAccionesAuditoria(data.accionesAuditoria);
         }
       }, (err) => {
-        handleFirestoreError(err, OperationType.GET, 'stock/general');
+        handleFirestoreError(err, OperationType.GET, 'wms_data/general');
       });
-    } catch (err) {
+    } catch (err: unknown) {
       console.warn('Error con el listener de Firestore:', err);
     }
     return () => {
@@ -1147,7 +1127,7 @@ export default function App() {
       }, (err) => {
         console.warn('Error al escuchar la colección de auditoría en Firestore:', err);
       });
-    } catch (err) {
+    } catch (err: unknown) {
       console.warn('Error al configurar query de auditoría:', err);
     }
 
@@ -1319,7 +1299,7 @@ export default function App() {
 
     try {
       await runTransaction(db, async (transaction) => {
-        const docRef = doc(db, 'stock', 'general');
+        const docRef = doc(db, 'wms_data', 'general');
         const docSnap = await transaction.get(docRef);
         
         let currentStock: Record<string, number> = {};
@@ -1354,9 +1334,9 @@ export default function App() {
       setEntSkuCustom('');
 
       alert(mensajeSuccess || `✅ Entrada de ${unidades} unidades (${paquetes} paq) registrada correctamente para ${sku}${lote ? ` - Lote: ${lote}` : ''}`);
-    } catch (error) {
+    } catch (error: unknown) {
       console.error('Transaction failed:', error);
-      alert('Error al registrar la entrada. Intente nuevamente.');
+      alert(`Error al guardar en el servidor: ${(error as Error).message || 'Sin permisos o desconectado'}`);
     }
   };
 
@@ -1409,21 +1389,19 @@ export default function App() {
   const destinoFinal = salDestino === 'OTRO' ? salDestinoCustom.trim() : salDestino;
   const stockDisponible = salSku ? (stock[salSku] || 0) : 0;
 
-  const handleRegistrarEntrega = (e: React.FormEvent) => {
+  const handleRegistrarEntrega = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!salSku) {
       alert('Selecciona un SKU a entregar');
       return;
     }
+
     const val = parseInt(salCant, 10);
     if (isNaN(val) || val <= 0) {
       alert('Ingresa una cantidad válida mayor a 0');
       return;
     }
-    if (val > stockDisponible) {
-      alert(`⚠️ Cantidad supera el stock disponible. Disponible actualmente: ${stockDisponible} unidades`);
-      return;
-    }
+
     if (!destinoFinal) {
       alert('Ingresa un destino o cliente');
       return;
@@ -1442,53 +1420,101 @@ export default function App() {
       usuarioNombre: userSession?.nombre || undefined
     };
 
-    const stockActualNum = stock[salSku] || 0;
-    const nuevoStockVal = Math.max(0, stockActualNum - val);
-    const nuevoStockObj = {
-      ...stock,
-      [salSku]: nuevoStockVal
-    };
-    const nuevosMovs = [nuevoMov, ...movimientos];
+    try {
+      await runTransaction(db, async (transaction) => {
+        const docRef = doc(db, 'wms_data', 'general');
+        const docSnap = await transaction.get(docRef);
+        
+        let currentStock: Record<string, number> = {};
+        let currentMovs: Movimiento[] = [];
+        
+        if (docSnap.exists()) {
+          currentStock = docSnap.data().stock || {};
+          currentMovs = docSnap.data().movimientos || [];
+        }
+        
+        const stockActualNum = currentStock[salSku] || 0;
+        if (val > stockActualNum) {
+          throw new Error(`⚠️ Cantidad supera el stock disponible. Disponible actualmente: ${stockActualNum} unidades`);
+        }
+        
+        const nuevoStockVal = Math.max(0, stockActualNum - val);
+        const nuevoStockObj = {
+          ...currentStock,
+          [salSku]: nuevoStockVal
+        };
+        const nuevosMovs = [nuevoMov, ...currentMovs];
+        
+        transaction.set(docRef, {
+          stock: nuevoStockObj,
+          movimientos: nuevosMovs,
+          updatedAt: new Date().toISOString()
+        }, { merge: true });
 
-    setStock(nuevoStockObj);
-    setMovimientos(nuevosMovs);
-    guardarEnFirestore(nuevoStockObj, nuevosMovs);
+        // Update UI optimistically after transaction setup
+        // The real state update will happen via the onSnapshot listener
+        setUltimoDespachoBanner({
+          mov: nuevoMov,
+          stockRestante: nuevoStockVal
+        });
+      });
 
-    // Registrar en auditoría de acciones de usuario
-    registrarAccionAuditoria('Despacho Generado', `SKU ${salSku}: -${val.toLocaleString()} un para ${destinoFinal}${salDoc ? ` (Doc: ${salDoc})` : ''}`, 'blue');
+      // Registrar en auditoría de acciones de usuario
+      registrarAccionAuditoria('Despacho Generado', `SKU ${salSku}: -${val.toLocaleString()} un para ${destinoFinal}${salDoc ? ` (Doc: ${salDoc})` : ''}`, 'blue');
 
-    setUltimoDespachoBanner({
-      mov: nuevoMov,
-      stockRestante: nuevoStockVal
-    });
-
-    setSalCant('');
-    setSalDoc('');
-    setSalDestinoCustom('');
+      setSalCant('');
+      setSalDoc('');
+      setSalDestinoCustom('');
+    } catch (error: unknown) {
+      console.error('Transaction failed:', error);
+      alert(`Error al guardar en el servidor: ${(error as Error).message || 'Sin permisos o desconectado'}`);
+    }
   };
 
   // ── ELIMINAR / REVERTIR MOVIMIENTO ───────────────────────────────────────────
-  const handleEliminarMovimiento = (mov: Movimiento) => {
+  const handleEliminarMovimiento = async (mov: Movimiento) => {
     if (!confirm(`¿Deseas revertir este movimiento de ${mov.tipo.toUpperCase()} (${mov.cantidad} unidades de ${mov.sku})?`)) {
       return;
     }
 
-    const actual = stock[mov.sku] || 0;
-    let nuevoVal = actual;
-    if (mov.tipo === 'entrada') {
-      nuevoVal = Math.max(0, actual - mov.cantidad);
-    } else {
-      nuevoVal = actual + mov.cantidad;
+    try {
+      await runTransaction(db, async (transaction) => {
+        const docRef = doc(db, 'wms_data', 'general');
+        const docSnap = await transaction.get(docRef);
+        
+        let currentStock: Record<string, number> = {};
+        let currentMovs: Movimiento[] = [];
+        
+        if (docSnap.exists()) {
+          currentStock = docSnap.data().stock || {};
+          currentMovs = docSnap.data().movimientos || [];
+        }
+        
+        const actual = currentStock[mov.sku] || 0;
+        let nuevoVal = actual;
+
+        if (mov.tipo === 'entrada') {
+          nuevoVal = Math.max(0, actual - mov.cantidad);
+        } else {
+          nuevoVal = actual + mov.cantidad;
+        }
+
+        const nuevoStockObj = { ...currentStock, [mov.sku]: nuevoVal };
+        const nuevosMovs = currentMovs.filter(m => m.id !== mov.id);
+        
+        transaction.set(docRef, {
+          stock: nuevoStockObj,
+          movimientos: nuevosMovs,
+          updatedAt: new Date().toISOString()
+        }, { merge: true });
+      });
+
+      // Registrar en auditoría de acciones de usuario
+      registrarAccionAuditoria('Reversión', `Revertido ${mov.tipo.toUpperCase()} de ${mov.cantidad.toLocaleString()} un (SKU ${mov.sku})`, 'red');
+    } catch (error: unknown) {
+      console.error('Transaction failed:', error);
+      alert(`Error al guardar en el servidor: ${(error as Error).message || 'Sin permisos o desconectado'}`);
     }
-    const nuevoStockObj = { ...stock, [mov.sku]: nuevoVal };
-    const nuevosMovs = movimientos.filter(m => m.id !== mov.id);
-
-    setStock(nuevoStockObj);
-    setMovimientos(nuevosMovs);
-    guardarEnFirestore(nuevoStockObj, nuevosMovs);
-
-    // Registrar en auditoría de acciones de usuario
-    registrarAccionAuditoria('Reversión', `Revertido ${mov.tipo.toUpperCase()} de ${mov.cantidad.toLocaleString()} un (SKU ${mov.sku})`, 'red');
   };
 
   // ── FILTROS Y HISTÓRICO ─────────────────────────────────────────────────────
@@ -1497,6 +1523,7 @@ export default function App() {
   const [filtroBusqueda, setFiltroBusqueda] = useState('');
   const [filtroFechaDesde, setFiltroFechaDesde] = useState('');
   const [filtroFechaHasta, setFiltroFechaHasta] = useState('');
+  const [filtroEficienciaSku, setFiltroEficienciaSku] = useState('');
 
   const movimientosFiltrados = useMemo(() => {
     return movimientos.filter(m => {
@@ -3742,10 +3769,11 @@ export default function App() {
                             ))}
                           </Pie>
                           <Tooltip
-                            formatter={(value: any, name: any, props: any) => [
-                              `${Number(value).toLocaleString()} un (${props.payload.porcentaje}%)`,
-                              props.payload.name
-                            ]}
+                            formatter={(value: any, name: any, item: any) => {
+                              const pct = item?.payload?.porcentaje ? ` (${item.payload.porcentaje}%)` : '';
+                              const labelName = item?.payload?.name || name || 'SKU';
+                              return [`${Number(value || 0).toLocaleString()} un${pct}`, labelName];
+                            }}
                             contentStyle={{
                               backgroundColor: '#0f172a',
                               borderColor: '#334155',
@@ -3757,9 +3785,9 @@ export default function App() {
                           <Legend
                             verticalAlign="bottom"
                             height={40}
-                            formatter={(value, entry: any) => (
+                            formatter={(value: string, entry: any) => (
                               <span className="text-[11px] text-slate-300 font-medium">
-                                {value} ({entry.payload.porcentaje}%)
+                                {value} {entry?.payload?.porcentaje ? `(${entry.payload.porcentaje}%)` : ''}
                               </span>
                             )}
                           />

@@ -10,14 +10,9 @@ import {
   X,
   Copy,
   Check,
-  Package,
-  Calendar,
-  Layers,
-  Sparkles,
   Tag,
   ShieldCheck,
-  Box,
-  FileText
+  Sparkles
 } from 'lucide-react';
 
 export interface QRStickerData {
@@ -70,7 +65,7 @@ export default function QRStickerModal({
     if (isOpen) {
       const selectedSku = initialData?.sku || listaSkus[0] || '40002249';
       const defUn = initialData?.unidades || unPqMap[selectedSku] || 50;
-      const initialLote = initialData?.lote || `L-${new Date().toISOString().slice(2,7).replace('-','')}`;
+      const initialLote = initialData?.lote || `L-${new Date().toISOString().slice(2, 7).replace('-', '')}`;
       const initialDesc = initialData?.descripcion || `Empaque Plástico SKU ${selectedSku}`;
       const initialPaq = initialData?.paquetes || 1;
       const initialFecha = initialData?.fechaIngreso || new Date().toISOString().split('T')[0];
@@ -115,7 +110,7 @@ export default function QRStickerModal({
     const jsonPayload = JSON.stringify(payloadObj);
 
     QRCode.toDataURL(jsonPayload, {
-      width: 280,
+      width: 320,
       margin: 1,
       color: {
         dark: '#0f172a',
@@ -138,11 +133,10 @@ export default function QRStickerModal({
     setTimeout(() => setCopied(false), 2000);
   };
 
-  // Exportar etiqueta en PDF térmico de 80mm x 50mm (formato estándar de stickers de almacén)
+  // 1. Configurar jsPDF en formato 'landscape', unidad 'mm', dimensiones [80, 50]
   const handleDescargarStickerPDF = () => {
     if (!qrDataUrl) return;
 
-    // Crear PDF personalizado de 80mm (ancho) x 50mm (alto)
     const doc = new jsPDF({
       orientation: 'landscape',
       unit: 'mm',
@@ -156,77 +150,80 @@ export default function QRStickerModal({
         doc.addPage([80, 50], 'landscape');
       }
 
-      // Encabezado con color slate-900
-      doc.setFillColor(15, 23, 42);
+      // 2. Encabezado corporativo 'TRIFOGLIO EC'
+      doc.setFillColor(15, 23, 42); // slate-900
       doc.rect(0, 0, stickerWidth, 9, 'F');
 
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(7.5);
+      doc.setFontSize(8);
       doc.setTextColor(255, 255, 255);
       doc.text('TRIFOGLIO EC — ETIQUETA BODEGA', 4, 6);
 
-      // Línea divisoria decorativa verde
+      // Línea divisoria esmeralda
       doc.setFillColor(16, 185, 129);
       doc.rect(0, 9, stickerWidth, 1, 'F');
 
-      // Imagen del código QR (lado izquierdo)
-      doc.addImage(qrDataUrl, 'PNG', 3, 12, 32, 32);
+      // 2. Código QR (lado izquierdo)
+      doc.addImage(qrDataUrl, 'PNG', 3, 12, 31, 31);
 
-      // Texto informativo (lado derecho)
+      // 2. SKU, Lote, Unidades y Paquetes (lado derecho)
       doc.setTextColor(15, 23, 42);
 
+      // SKU
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(6.5);
-      doc.setTextColor(100, 116, 139);
-      doc.text('CÓDIGO SKU / EMPAQUE:', 38, 14);
+      doc.setTextColor(100, 116, 139); // slate-500
+      doc.text('SKU / EMPAQUE:', 37, 14);
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(11);
       doc.setTextColor(15, 23, 42);
-      doc.text(sku.toUpperCase(), 38, 19);
+      doc.text(sku.toUpperCase(), 37, 19);
 
+      // Lote
       if (lote) {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(6.5);
         doc.setTextColor(100, 116, 139);
-        doc.text('NÚMERO DE LOTE:', 38, 24);
+        doc.text('LOTE:', 37, 24);
 
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(9.5);
-        doc.setTextColor(217, 119, 6); // amber
-        doc.text(`#${lote.toUpperCase()}`, 38, 28);
+        doc.setTextColor(217, 119, 6); // amber-600
+        doc.text(`#${lote.toUpperCase()}`, 37, 28);
       }
 
-      // Detalle de Unidades y Paquetes
-      doc.setFillColor(241, 245, 249);
-      doc.roundedRect(37, 31, 39, 10, 1, 1, 'F');
+      // Unidades y Paquetes Box
+      doc.setFillColor(241, 245, 249); // slate-100
+      doc.roundedRect(36, 31, 40, 10, 1, 1, 'F');
 
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(8);
       doc.setTextColor(30, 41, 59);
-      doc.text(`${unidades.toLocaleString()} un`, 39, 36);
+      doc.text(`UNIDADES: ${unidades.toLocaleString()}`, 38, 35.5);
 
-      doc.setFont('helvetica', 'normal');
-      doc.setFontSize(6.5);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7);
       doc.setTextColor(71, 85, 105);
-      doc.text(`(${paquetes} paq)`, 39, 39.5);
+      doc.text(`PAQUETES: ${paquetes}`, 38, 39);
 
       // Pie de etiqueta
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(5.5);
       doc.setTextColor(148, 163, 184);
       doc.text(`F.Ing: ${fecha} ${documento ? `| Doc: ${documento}` : ''}`, 4, 47);
-      doc.text(`Etiqueta #${page}`, 65, 47);
+      doc.text(`Copia #${page}`, 65, 47);
 
-      // Marcas de corte o borde exterior
+      // Borde exterior guía
       doc.setDrawColor(226, 232, 240);
       doc.rect(0.5, 0.5, 79, 49, 'S');
     }
 
+    // 4. Disparar callback onRegisterAudit con la acción 'Ticket Impreso'
     if (onRegisterAudit) {
       onRegisterAudit(
         'Ticket Impreso',
-        `Sticker QR Impreso/Descargado para SKU ${sku} (${numEtiquetasPDF} etiqueta${numEtiquetasPDF > 1 ? 's' : ''})`,
+        `Sticker QR PDF Impreso para SKU ${sku} (Lote: ${lote || 'S/L'}, Copias: ${numEtiquetasPDF})`,
         'purple'
       );
     }
@@ -234,108 +231,164 @@ export default function QRStickerModal({
     doc.save(`sticker_qr_trifoglio_${sku}_${lote || 'std'}.pdf`);
   };
 
-  // Impresión Directa del Navegador (Ventana de impresión emergente)
+  // 3. handleImprimirDirecto con @page { size: 80mm 50mm; margin: 0; }
   const handleImprimirDirecto = () => {
-    if (!printRef.current) return;
-
     const printWindow = window.open('', '_blank', 'width=600,height=600');
     if (!printWindow) {
       alert("Por favor permite las ventanas emergentes para imprimir la etiqueta.");
       return;
     }
 
-    const content = printRef.current.innerHTML;
-
     printWindow.document.write(`
       <!DOCTYPE html>
       <html>
         <head>
-          <title>Imprimir Sticker QR - SKU ${sku}</title>
+          <title>Imprimir Sticker QR - TRIFOGLIO EC - ${sku}</title>
           <style>
             @page {
               size: 80mm 50mm;
               margin: 0;
             }
-            body {
-              font-family: Arial, sans-serif;
+            * {
+              box-sizing: border-box;
+            }
+            html, body {
+              width: 80mm;
+              height: 50mm;
               margin: 0;
               padding: 0;
-              background: #fff;
-              color: #000;
-              display: flex;
-              align-items: center;
-              justify-content: center;
-              height: 100vh;
+              font-family: Arial, Helvetica, sans-serif;
+              background: #ffffff;
+              color: #0f172a;
+              -webkit-print-color-adjust: exact;
+              print-color-adjust: exact;
             }
-            .sticker-card {
-              width: 78mm;
-              height: 48mm;
-              border: 1px dashed #ccc;
-              box-sizing: border-box;
-              padding: 4px 6px;
+            .sticker {
+              width: 80mm;
+              height: 50mm;
+              padding: 2.5mm 3.5mm;
               display: flex;
               flex-direction: column;
               justify-content: space-between;
+              overflow: hidden;
             }
             .header {
               background: #0f172a;
-              color: #fff;
-              padding: 2px 4px;
-              font-size: 10px;
+              color: #ffffff;
+              padding: 1.5mm 3mm;
+              font-size: 9px;
               font-weight: bold;
-              text-align: center;
-              border-radius: 3px;
+              letter-spacing: 0.5px;
+              display: flex;
+              justify-content: space-between;
+              align-items: center;
+              border-radius: 2px;
             }
-            .body {
+            .header-tag {
+              color: #10b981;
+              font-size: 8px;
+            }
+            .content {
               display: flex;
               align-items: center;
-              gap: 8px;
-            }
-            .qr-img {
-              width: 32mm;
-              height: 32mm;
-            }
-            .info {
+              gap: 3mm;
+              margin-top: 1.5mm;
               flex: 1;
             }
-            .sku {
-              font-size: 14px;
-              font-weight: bold;
-              margin: 0;
+            .qr-container {
+              width: 30mm;
+              height: 30mm;
+              flex-shrink: 0;
             }
-            .lote {
-              font-size: 11px;
-              color: #d97706;
-              font-weight: bold;
-              margin: 2px 0;
+            .qr-container img {
+              width: 100%;
+              height: 100%;
+              object-fit: contain;
             }
-            .qty-badge {
-              background: #f1f5f9;
-              padding: 3px 6px;
-              border-radius: 4px;
+            .info-container {
+              flex: 1;
+              display: flex;
+              flex-direction: column;
+              justify-content: center;
+            }
+            .label-title {
+              font-size: 7px;
+              font-weight: bold;
+              color: #64748b;
+              text-transform: uppercase;
+              margin-bottom: 0.5mm;
+            }
+            .sku-code {
+              font-size: 13px;
+              font-weight: 800;
+              color: #0f172a;
+              line-height: 1.1;
+            }
+            .lote-code {
               font-size: 10px;
               font-weight: bold;
-              margin-top: 4px;
+              color: #d97706;
+              margin-top: 0.8mm;
+            }
+            .qty-box {
+              background: #f1f5f9;
+              padding: 1.2mm 2mm;
+              border-radius: 3px;
+              margin-top: 1.2mm;
+              border: 1px solid #e2e8f0;
+            }
+            .qty-text {
+              font-size: 9.5px;
+              font-weight: 800;
+              color: #0f172a;
+            }
+            .paq-text {
+              font-size: 8px;
+              font-weight: bold;
+              color: #475569;
+              margin-left: 1mm;
             }
             .footer {
-              font-size: 8px;
+              font-size: 7px;
               color: #64748b;
               display: flex;
               justify-content: space-between;
-              border-top: 1px solid #eee;
-              padding-top: 2px;
+              border-top: 0.5px solid #cbd5e1;
+              padding-top: 1mm;
+              margin-top: 1mm;
             }
           </style>
         </head>
         <body>
-          <div className="sticker-card">
-            ${content}
+          <div class="sticker">
+            <div class="header">
+              <span>TRIFOGLIO EC</span>
+              <span class="header-tag">ETIQUETA BODEGA</span>
+            </div>
+            <div class="content">
+              <div class="qr-container">
+                <img src="${qrDataUrl}" alt="QR Code" />
+              </div>
+              <div class="info-container">
+                <div class="label-title">SKU / EMPAQUE</div>
+                <div class="sku-code">${sku.toUpperCase()}</div>
+                ${lote ? `<div class="lote-code">LOTE: #${lote.toUpperCase()}</div>` : ''}
+                <div class="qty-box">
+                  <span class="qty-text">UNIDADES: ${unidades.toLocaleString()}</span>
+                  <span class="paq-text">(${paquetes} paq)</span>
+                </div>
+              </div>
+            </div>
+            <div class="footer">
+              <span>F.Ing: ${fecha} ${documento ? `| Doc: ${documento}` : ''}</span>
+              <span>PLANTA EC</span>
+            </div>
           </div>
           <script>
             setTimeout(() => {
               window.print();
               window.close();
-            }, 300);
+            }, 250);
           </script>
         </body>
       </html>
@@ -343,8 +396,13 @@ export default function QRStickerModal({
 
     printWindow.document.close();
 
+    // 4. Disparar callback onRegisterAudit con 'Ticket Impreso'
     if (onRegisterAudit) {
-      onRegisterAudit('Ticket Impreso', `Impresión Directa de Sticker QR para SKU ${sku}`, 'purple');
+      onRegisterAudit(
+        'Ticket Impreso',
+        `Sticker QR Impresión Directa Térmica para SKU ${sku} (Lote: ${lote || 'S/L'})`,
+        'purple'
+      );
     }
   };
 
@@ -367,7 +425,7 @@ export default function QRStickerModal({
                 </span>
               </h3>
               <p className="text-[11px] text-slate-400">
-                Crea, previsualiza e imprime etiquetas con código QR para escaneo rápido en bodega
+                Crea, previsualiza e imprime etiquetas estándar de bodega (80mm x 50mm)
               </p>
             </div>
           </div>
@@ -532,7 +590,7 @@ export default function QRStickerModal({
                       <span className="text-[10px] font-extrabold tracking-tight">TRIFOGLIO EC</span>
                     </div>
                     <span className="text-[9px] font-mono text-emerald-400 font-bold uppercase">
-                      CONTROL STOCK
+                      ETIQUETA BODEGA
                     </span>
                   </div>
 
@@ -573,7 +631,7 @@ export default function QRStickerModal({
 
                       <div className="bg-slate-100 p-1.5 rounded-md border border-slate-200 flex items-center justify-between text-xs">
                         <span className="font-extrabold text-slate-900 font-mono">
-                          {unidades.toLocaleString()} <span className="text-[10px] font-normal text-slate-600">un</span>
+                          UNIDADES: {unidades.toLocaleString()}
                         </span>
                         <span className="text-[10px] font-semibold text-slate-600">
                           ({paquetes} paq)
@@ -584,12 +642,12 @@ export default function QRStickerModal({
 
                   <div className="mt-2.5 pt-1.5 border-t border-slate-200 flex items-center justify-between text-[9px] text-slate-500">
                     <span className="truncate">Fecha: {fecha} {documento ? `| Doc: ${documento}` : ''}</span>
-                    <span className="font-mono font-bold text-slate-400">ID: {sku}-{lote || 'A1'}</span>
+                    <span className="font-mono font-bold text-slate-400">PLANTA EC</span>
                   </div>
                 </div>
 
                 <p className="text-[11px] text-slate-400 mt-2 text-center italic">
-                  * Diseñado para impresión en impresoras térmicas (Zebra, TSC, Xprinter) o papel adhesivo estándar.
+                  * Diseñado para impresión en impresoras térmicas (Zebra, TSC, Xprinter) o papel adhesivo 80mm x 50mm.
                 </p>
               </div>
 
@@ -610,7 +668,7 @@ export default function QRStickerModal({
         <div className="p-4 bg-slate-950 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="text-xs text-slate-400 flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <span>Listo para escaneo automático con cámara o pistola lectora</span>
+            <span>Listo para escaneo automático en bodega</span>
           </div>
 
           <div className="flex items-center gap-2.5 w-full sm:w-auto">
