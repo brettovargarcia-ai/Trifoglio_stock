@@ -471,7 +471,7 @@ export default function App() {
     }
   };
 
-  const handleGoogleAuth = async (selectedEmail?: string, selectedName?: string) => {
+  const handleGoogleAuth = async (isRegistering: boolean = false) => {
     setLoginError('');
     setIsLoggingIn(true);
 
