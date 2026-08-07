@@ -200,14 +200,14 @@ interface Movimiento {
   hora: string;
   tipo: 'entrada' | 'salida';
   sku: string;
-  lote?: string;
-  descripcion?: string;
+  lote?: string | null;
+  descripcion?: string | null;
   cantidad: number; // unidades
-  paquetes?: number;
+  paquetes?: number | null;
   destinoONota: string;
-  documento?: string;
-  usuarioEmail?: string;
-  usuarioNombre?: string;
+  documento?: string | null;
+  usuarioEmail?: string | null;
+  usuarioNombre?: string | null;
 }
 
 interface AccionAuditoria {
@@ -1309,13 +1309,13 @@ export default function App() {
       hora: horaActual(),
       tipo: 'entrada',
       sku,
-      lote,
-      descripcion,
+      lote: lote || null,
+      descripcion: descripcion || '',
       cantidad: unidades,
-      paquetes,
+      paquetes: paquetes ?? null,
       destinoONota: nota || (lote ? `Ingreso Lote #${lote}` : 'Ingreso de Inventario'),
-      usuarioEmail: userSession?.usuario || auth.currentUser?.email || undefined,
-      usuarioNombre: userSession?.nombre || undefined
+      usuarioEmail: userSession?.usuario || auth.currentUser?.email || null,
+      usuarioNombre: userSession?.nombre || null
     };
 
     try {
@@ -1437,9 +1437,9 @@ export default function App() {
       sku: salSku,
       cantidad: val,
       destinoONota: destinoFinal,
-      documento: salDoc.trim(),
-      usuarioEmail: userSession?.usuario || auth.currentUser?.email || undefined,
-      usuarioNombre: userSession?.nombre || undefined
+      documento: salDoc.trim() || null,
+      usuarioEmail: userSession?.usuario || auth.currentUser?.email || null,
+      usuarioNombre: userSession?.nombre || null
     };
 
     try {
