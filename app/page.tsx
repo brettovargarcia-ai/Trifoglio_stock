@@ -84,6 +84,7 @@ import {
   Lock,
   LogOut,
   ShieldCheck,
+  ShieldAlert,
   Eye,
   EyeOff,
   Phone,
@@ -322,6 +323,9 @@ export default function App() {
     } catch {}
     return null;
   });
+
+  // Helper de Verificación de Administrador (Acceso exclusivo a Auditoría)
+  const isAdminUser = userSession?.usuario?.toLowerCase() === 'brettovargarcia@gmail.com' || auth.currentUser?.email?.toLowerCase() === 'brettovargarcia@gmail.com';
 
   const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
   const [regMethod, setRegMethod] = useState<'google' | 'phone' | 'email'>('google');
@@ -717,23 +721,7 @@ export default function App() {
   const [isAuditExpanded, setIsAuditExpanded] = useState<boolean>(true);
 
   // Helper de sincronización en tiempo real con Firebase Firestore
-  const guardarEnFirestore = async (
-    nuevoStock?: Record<string, number>,
-    nuevosMovs?: Movimiento[],
-    nuevasAcciones?: AccionAuditoria[]
-  ) => {
-    try {
-      const docRef = doc(db, 'wms_data', 'general');
-      const payload: Record<string, any> = { updatedAt: new Date().toISOString() };
-      if (nuevoStock !== undefined) payload.stock = nuevoStock;
-      if (nuevosMovs !== undefined) payload.movimientos = nuevosMovs;
-      if (nuevasAcciones !== undefined) payload.accionesAuditoria = nuevasAcciones;
-      await setDoc(docRef, payload, { merge: true });
-    } catch (err: unknown) {
-      console.warn('Sync con Firestore:', err);
-      alert(`Error al guardar en el servidor: ${(err as Error).message || 'Sin permisos o desconectado'}`);
-    }
-  };
+  // (Eliminado: ya no se usa, reemplazado por transacciones)
 
   const registrarAccionAuditoria = async (
     tipoAccion: AccionAuditoria['tipoAccion'],
@@ -745,21 +733,6 @@ export default function App() {
     if (!session) return;
     const nowIso = new Date().toISOString();
     const initials = session.avatar || session.nombre?.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'US';
-    const idStr = getActionId();
-    const nuevaAccion: AccionAuditoria = {
-      id: idStr,
-      usuarioEmail: session.usuario,
-      usuarioNombre: session.nombre,
-      usuarioAvatar: initials,
-      tipoAccion,
-      detalle,
-      fecha: hoy(),
-      hora: horaActual(),
-      badgeColor,
-      createdAt: nowIso
-    };
-
-    setAccionesAuditoria(prev => [nuevaAccion, ...prev].slice(0, 50));
 
     try {
       await addDoc(collection(db, 'auditoria'), {
@@ -774,7 +747,9 @@ export default function App() {
         createdAt: nowIso
       });
     } catch (err: unknown) {
+      handleFirestoreError(err, OperationType.CREATE, 'auditoria');
       console.warn('Error al guardar registro en la colección auditoria de Firestore:', err);
+      alert(`Error de red o permisos al registrar auditoría: ${(err as Error).message || 'Sin conexión'}`);
     }
   };
 
@@ -786,6 +761,13 @@ export default function App() {
   }, [accionesAuditoria, userSession]);
 
   const [activeTab, setActiveTab] = useState<'dashboard' | 'inventario' | 'entradas' | 'salidas' | 'historial' | 'auditoria'>('dashboard');
+
+  // Protección de Ruta/Pestaña: Redirigir a dashboard si un no-administrador intenta acceder a 'auditoria'
+  useEffect(() => {
+    if (activeTab === 'auditoria' && !isAdminUser) {
+      setActiveTab('dashboard');
+    }
+  }, [activeTab, isAdminUser]);
   const [expandedMovs, setExpandedMovs] = useState<Record<number, boolean>>({});
   const [expandedSkus, setExpandedSkus] = useState<Record<string, boolean>>({});
       const [ultimoDespachoBanner, setUltimoDespachoBanner] = useState<{
@@ -1082,7 +1064,6 @@ export default function App() {
           const data = docSnap.data();
           if (data.stock) setStock(data.stock);
           if (data.movimientos) setMovimientos(data.movimientos);
-          if (data.accionesAuditoria) setAccionesAuditoria(data.accionesAuditoria);
         }
       }, (err) => {
         handleFirestoreError(err, OperationType.GET, 'wms_data/general');
@@ -1095,8 +1076,13 @@ export default function App() {
     };
   }, []);
 
-  // Sincronización en tiempo real con la colección global 'auditoria' de Firestore (Límite a 50 registros)
+  // Sincronización en tiempo real con la colección global 'auditoria' de Firestore (Límite a 50 registros) - Solo para el Administrador
   useEffect(() => {
+    if (!isAdminUser) {
+      setAccionesAuditoria([]);
+      return;
+    }
+
     let unsubscribe: (() => void) | undefined;
     try {
       const q = query(
@@ -1134,7 +1120,7 @@ export default function App() {
     return () => {
       if (unsubscribe) unsubscribe();
     };
-  }, []);
+  }, [isAdminUser]);
 
   // Helpers de fecha y hora
   const hoy = () => new Date().toISOString().split('T')[0];
@@ -1336,7 +1322,8 @@ export default function App() {
       alert(mensajeSuccess || `✅ Entrada de ${unidades} unidades (${paquetes} paq) registrada correctamente para ${sku}${lote ? ` - Lote: ${lote}` : ''}`);
     } catch (error: unknown) {
       console.error('Transaction failed:', error);
-      alert(`Error al guardar en el servidor: ${(error as Error).message || 'Sin permisos o desconectado'}`);
+      handleFirestoreError(error, OperationType.UPDATE, 'wms_data/general');
+      alert(`Error de red o permisos al guardar en el servidor: ${(error as Error).message || 'Sin conexión'}`);
     }
   };
 
@@ -1467,7 +1454,8 @@ export default function App() {
       setSalDestinoCustom('');
     } catch (error: unknown) {
       console.error('Transaction failed:', error);
-      alert(`Error al guardar en el servidor: ${(error as Error).message || 'Sin permisos o desconectado'}`);
+      handleFirestoreError(error, OperationType.UPDATE, 'wms_data/general');
+      alert(`Error de red o permisos al guardar en el servidor: ${(error as Error).message || 'Sin conexión'}`);
     }
   };
 
@@ -1513,7 +1501,8 @@ export default function App() {
       registrarAccionAuditoria('Reversión', `Revertido ${mov.tipo.toUpperCase()} de ${mov.cantidad.toLocaleString()} un (SKU ${mov.sku})`, 'red');
     } catch (error: unknown) {
       console.error('Transaction failed:', error);
-      alert(`Error al guardar en el servidor: ${(error as Error).message || 'Sin permisos o desconectado'}`);
+      handleFirestoreError(error, OperationType.UPDATE, 'wms_data/general');
+      alert(`Error de red o permisos al guardar en el servidor: ${(error as Error).message || 'Sin conexión'}`);
     }
   };
 
@@ -3185,17 +3174,19 @@ export default function App() {
               <span>Histórico & Reportes</span>
             </button>
 
-            <button
-              onClick={() => setActiveTab('auditoria')}
-              className={`flex items-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm transition-all whitespace-nowrap ${
-                activeTab === 'auditoria'
-                  ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
-              }`}
-            >
-              <ShieldCheck className="w-4 h-4 text-indigo-400" />
-              <span>Auditoría</span>
-            </button>
+            {isAdminUser && (
+              <button
+                onClick={() => setActiveTab('auditoria')}
+                className={`flex items-center gap-2 px-4 py-2.5 rounded-lg font-medium text-sm transition-all whitespace-nowrap ${
+                  activeTab === 'auditoria'
+                    ? 'bg-blue-600 text-white shadow-lg shadow-blue-600/20'
+                    : 'text-slate-400 hover:text-slate-200 hover:bg-slate-800/60'
+                }`}
+              >
+                <ShieldCheck className="w-4 h-4 text-indigo-400" />
+                <span>Auditoría</span>
+              </button>
+            )}
 
             <button
               onClick={() => abrirGeneradorSticker(listaSkus[0] || '40002249')}
@@ -3392,145 +3383,147 @@ export default function App() {
               </div>
             )}
 
-            {/* SECCIÓN DE AUDITORÍA GLOBAL EN TIEMPO REAL (PANEL DESPLEGABLE) */}
-            <div className="bg-slate-800/70 border border-slate-700/70 rounded-2xl shadow-lg overflow-hidden transition-all duration-300">
-              {/* Header interactivo colapsable */}
-              <button
-                type="button"
-                onClick={() => setIsAuditExpanded(prev => !prev)}
-                className="w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left bg-slate-800/90 hover:bg-slate-800 transition border-b border-slate-700/60 focus:outline-none group"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="p-2.5 bg-blue-500/10 text-blue-400 rounded-xl border border-blue-500/20 flex items-center justify-center group-hover:bg-blue-500/20 transition">
-                    <ShieldCheck className="w-5 h-5 text-blue-400" />
+            {/* SECCIÓN DE AUDITORÍA GLOBAL EN TIEMPO REAL (PANEL DESPLEGABLE - SOLO ADMIN) */}
+            {isAdminUser && (
+              <div className="bg-slate-800/70 border border-slate-700/70 rounded-2xl shadow-lg overflow-hidden transition-all duration-300">
+                {/* Header interactivo colapsable */}
+                <button
+                  type="button"
+                  onClick={() => setIsAuditExpanded(prev => !prev)}
+                  className="w-full p-4 sm:p-5 flex items-center justify-between gap-3 text-left bg-slate-800/90 hover:bg-slate-800 transition border-b border-slate-700/60 focus:outline-none group"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="p-2.5 bg-blue-500/10 text-blue-400 rounded-xl border border-blue-500/20 flex items-center justify-center group-hover:bg-blue-500/20 transition">
+                      <ShieldCheck className="w-5 h-5 text-blue-400" />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h2 className="text-sm sm:text-base font-bold text-slate-100">
+                          Auditoría Global — Actividad en Tiempo Real
+                        </h2>
+                        <span className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium">
+                          <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                          En vivo ({accionesAuditoria.length} registros)
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-400 mt-0.5">
+                        Centralización global de logins, movimientos y actividades de todos los operadores conectados
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <h2 className="text-sm sm:text-base font-bold text-slate-100">
-                        Auditoría Global — Actividad en Tiempo Real
-                      </h2>
-                      <span className="inline-flex items-center gap-1.5 text-[10px] px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 font-medium">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                        En vivo ({accionesAuditoria.length} registros)
+
+                  <div className="flex items-center gap-2">
+                    <div className="text-right text-xs text-slate-400 hidden md:block mr-2">
+                      <span className="inline-flex items-center gap-1.5 bg-slate-900/80 px-3 py-1.5 rounded-lg border border-slate-700/80">
+                        <User className="w-3.5 h-3.5 text-blue-400" />
+                        <span className="font-mono text-slate-300">{userSession?.nombre || 'Sesión Activa'}</span>
                       </span>
                     </div>
-                    <p className="text-xs text-slate-400 mt-0.5">
-                      Centralización global de logins, movimientos y actividades de todos los operadores conectados
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <div className="text-right text-xs text-slate-400 hidden md:block mr-2">
-                    <span className="inline-flex items-center gap-1.5 bg-slate-900/80 px-3 py-1.5 rounded-lg border border-slate-700/80">
-                      <User className="w-3.5 h-3.5 text-blue-400" />
-                      <span className="font-mono text-slate-300">{userSession?.nombre || 'Sesión Activa'}</span>
-                    </span>
-                  </div>
-                  <div className="p-2 rounded-lg bg-slate-900/80 border border-slate-700 text-slate-300 group-hover:text-white transition">
-                    {isAuditExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-                  </div>
-                </div>
-              </button>
-
-              {/* Contenido colapsable con animación fluida */}
-              <AnimatePresence initial={false}>
-                {isAuditExpanded && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.3, ease: 'easeInOut' }}
-                    className="overflow-hidden"
-                  >
-                    <div className="p-4 sm:p-5">
-                      {accionesAuditoria.length === 0 ? (
-                        <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-8 text-center">
-                          <Clock className="w-8 h-8 text-slate-600 mx-auto mb-2 animate-pulse" />
-                          <p className="text-xs font-semibold text-slate-300">No hay actividad registrada aún en la plataforma</p>
-                          <p className="text-[11px] text-slate-500 mt-1 max-w-md mx-auto">
-                            Las operaciones de inventario, escaneos QR, inicios de sesión y reportes de todos los usuarios se transmiten instantáneamente en tiempo real.
-                          </p>
-                        </div>
-                      ) : (
-                        <div className="max-h-[400px] overflow-y-auto pr-1 space-y-2.5 custom-scrollbar">
-                          {accionesAuditoria.map((act, idx) => {
-                            let badgeBg = 'bg-blue-500/10 text-blue-400 border-blue-500/20';
-                            let icon = <CheckCircle2 className="w-3.5 h-3.5 text-blue-400" />;
-
-                            if (act.badgeColor === 'amber') {
-                              badgeBg = 'bg-amber-500/10 text-amber-400 border-amber-500/20';
-                              icon = <ArrowDownRight className="w-3.5 h-3.5 text-amber-400" />;
-                            } else if (act.badgeColor === 'emerald') {
-                              badgeBg = 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
-                              icon = <QrCode className="w-3.5 h-3.5 text-emerald-400" />;
-                            } else if (act.badgeColor === 'purple') {
-                              badgeBg = 'bg-purple-500/10 text-purple-400 border-purple-500/20';
-                              icon = <Printer className="w-3.5 h-3.5 text-purple-400" />;
-                            } else if (act.badgeColor === 'cyan') {
-                              badgeBg = 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20';
-                              icon = <FileText className="w-3.5 h-3.5 text-cyan-400" />;
-                            } else if (act.badgeColor === 'red') {
-                              badgeBg = 'bg-red-500/10 text-red-400 border-red-500/20';
-                              icon = <RotateCcw className="w-3.5 h-3.5 text-red-400" />;
-                            } else {
-                              icon = <Truck className="w-3.5 h-3.5 text-blue-400" />;
-                            }
-
-                            const avatarTxt = act.usuarioAvatar || act.usuarioNombre?.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'US';
-
-                            return (
-                              <motion.div
-                                key={act.id || idx}
-                                initial={{ opacity: 0, y: 6 }}
-                                animate={{ opacity: 1, y: 0 }}
-                                transition={{ duration: 0.2, delay: Math.min(idx * 0.02, 0.25) }}
-                                className="bg-slate-900/80 border border-slate-700/60 hover:border-slate-600 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition shadow-sm"
-                              >
-                                {/* Avatar y datos del Usuario */}
-                                <div className="flex items-center gap-3 min-w-[210px]">
-                                  <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 text-blue-400 text-xs font-bold flex items-center justify-center shrink-0 shadow-inner">
-                                    {avatarTxt}
-                                  </div>
-                                  <div className="truncate">
-                                    <p className="text-xs font-semibold text-slate-200 truncate">
-                                      {act.usuarioNombre || 'Usuario'}
-                                    </p>
-                                    <p className="text-[10px] text-slate-400 font-mono truncate">
-                                      {act.usuarioEmail}
-                                    </p>
-                                  </div>
-                                </div>
-
-                                {/* Badge Tipo de Acción & Detalle */}
-                                <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center gap-2">
-                                  <span className={`inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1 rounded-full font-bold border shrink-0 w-fit ${badgeBg}`}>
-                                    {icon}
-                                    {act.tipoAccion}
-                                  </span>
-                                  <p className="text-xs text-slate-300 font-medium truncate sm:whitespace-normal sm:line-clamp-1">
-                                    {act.detalle}
-                                  </p>
-                                </div>
-
-                                {/* Marca de tiempo (Fecha & Hora) — Solo Lectura */}
-                                <div className="flex items-center justify-between sm:justify-end gap-3 text-[11px] text-slate-400 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-800/80">
-                                  <span className="inline-flex items-center gap-1 font-mono text-slate-300 font-medium">
-                                    <Clock className="w-3 h-3 text-slate-500" />
-                                    {act.hora}
-                                  </span>
-                                  <span className="text-slate-500 text-[10px] font-mono hidden lg:inline">{act.fecha}</span>
-                                </div>
-                              </motion.div>
-                            );
-                          })}
-                        </div>
-                      )}
+                    <div className="p-2 rounded-lg bg-slate-900/80 border border-slate-700 text-slate-300 group-hover:text-white transition">
+                      {isAuditExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
                     </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </div>
+                  </div>
+                </button>
+
+                {/* Contenido colapsable con animación fluida */}
+                <AnimatePresence initial={false}>
+                  {isAuditExpanded && (
+                    <motion.div
+                      initial={{ height: 0, opacity: 0 }}
+                      animate={{ height: 'auto', opacity: 1 }}
+                      exit={{ height: 0, opacity: 0 }}
+                      transition={{ duration: 0.3, ease: 'easeInOut' }}
+                      className="overflow-hidden"
+                    >
+                      <div className="p-4 sm:p-5">
+                        {accionesAuditoria.length === 0 ? (
+                          <div className="bg-slate-900/60 border border-slate-800 rounded-xl p-8 text-center">
+                            <Clock className="w-8 h-8 text-slate-600 mx-auto mb-2 animate-pulse" />
+                            <p className="text-xs font-semibold text-slate-300">No hay actividad registrada aún en la plataforma</p>
+                            <p className="text-[11px] text-slate-500 mt-1 max-w-md mx-auto">
+                              Las operaciones de inventario, escaneos QR, inicios de sesión y reportes de todos los usuarios se transmiten instantáneamente en tiempo real.
+                            </p>
+                          </div>
+                        ) : (
+                          <div className="max-h-[400px] overflow-y-auto pr-1 space-y-2.5 custom-scrollbar">
+                            {accionesAuditoria.map((act, idx) => {
+                              let badgeBg = 'bg-blue-500/10 text-blue-400 border-blue-500/20';
+                              let icon = <CheckCircle2 className="w-3.5 h-3.5 text-blue-400" />;
+
+                              if (act.badgeColor === 'amber') {
+                                badgeBg = 'bg-amber-500/10 text-amber-400 border-amber-500/20';
+                                icon = <ArrowDownRight className="w-3.5 h-3.5 text-amber-400" />;
+                              } else if (act.badgeColor === 'emerald') {
+                                badgeBg = 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20';
+                                icon = <QrCode className="w-3.5 h-3.5 text-emerald-400" />;
+                              } else if (act.badgeColor === 'purple') {
+                                badgeBg = 'bg-purple-500/10 text-purple-400 border-purple-500/20';
+                                icon = <Printer className="w-3.5 h-3.5 text-purple-400" />;
+                              } else if (act.badgeColor === 'cyan') {
+                                badgeBg = 'bg-cyan-500/10 text-cyan-400 border-cyan-500/20';
+                                icon = <FileText className="w-3.5 h-3.5 text-cyan-400" />;
+                              } else if (act.badgeColor === 'red') {
+                                badgeBg = 'bg-red-500/10 text-red-400 border-red-500/20';
+                                icon = <RotateCcw className="w-3.5 h-3.5 text-red-400" />;
+                              } else {
+                                icon = <Truck className="w-3.5 h-3.5 text-blue-400" />;
+                              }
+
+                              const avatarTxt = act.usuarioAvatar || act.usuarioNombre?.split(' ').map(n => n[0]).join('').substring(0, 2).toUpperCase() || 'US';
+
+                              return (
+                                <motion.div
+                                  key={act.id || idx}
+                                  initial={{ opacity: 0, y: 6 }}
+                                  animate={{ opacity: 1, y: 0 }}
+                                  transition={{ duration: 0.2, delay: Math.min(idx * 0.02, 0.25) }}
+                                  className="bg-slate-900/80 border border-slate-700/60 hover:border-slate-600 rounded-xl p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition shadow-sm"
+                                >
+                                  {/* Avatar y datos del Usuario */}
+                                  <div className="flex items-center gap-3 min-w-[210px]">
+                                    <div className="w-8 h-8 rounded-full bg-slate-800 border border-slate-700 text-blue-400 text-xs font-bold flex items-center justify-center shrink-0 shadow-inner">
+                                      {avatarTxt}
+                                    </div>
+                                    <div className="truncate">
+                                      <p className="text-xs font-semibold text-slate-200 truncate">
+                                        {act.usuarioNombre || 'Usuario'}
+                                      </p>
+                                      <p className="text-[10px] text-slate-400 font-mono truncate">
+                                        {act.usuarioEmail}
+                                      </p>
+                                    </div>
+                                  </div>
+
+                                  {/* Badge Tipo de Acción & Detalle */}
+                                  <div className="flex-1 min-w-0 flex flex-col sm:flex-row sm:items-center gap-2">
+                                    <span className={`inline-flex items-center gap-1.5 text-[10px] px-2.5 py-1 rounded-full font-bold border shrink-0 w-fit ${badgeBg}`}>
+                                      {icon}
+                                      {act.tipoAccion}
+                                    </span>
+                                    <p className="text-xs text-slate-300 font-medium truncate sm:whitespace-normal sm:line-clamp-1">
+                                      {act.detalle}
+                                    </p>
+                                  </div>
+
+                                  {/* Marca de tiempo (Fecha & Hora) — Solo Lectura */}
+                                  <div className="flex items-center justify-between sm:justify-end gap-3 text-[11px] text-slate-400 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-800/80">
+                                    <span className="inline-flex items-center gap-1 font-mono text-slate-300 font-medium">
+                                      <Clock className="w-3 h-3 text-slate-500" />
+                                      {act.hora}
+                                    </span>
+                                    <span className="text-slate-500 text-[10px] font-mono hidden lg:inline">{act.fecha}</span>
+                                  </div>
+                                </motion.div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+            )}
 
             {/* MONITOREO DE STOCK POR SKU Y GRÁFICOS */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -3846,15 +3839,17 @@ export default function App() {
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setActiveTab('auditoria')}
-                className="w-full md:w-auto bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-2.5 rounded-xl text-xs transition flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 whitespace-nowrap"
-              >
-                <Zap className="w-4 h-4 fill-slate-950" />
-                <span>Ver Análisis de Eficiencia Completo</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
+              {isAdminUser && (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('auditoria')}
+                  className="w-full md:w-auto bg-amber-500 hover:bg-amber-400 text-slate-950 font-bold px-4 py-2.5 rounded-xl text-xs transition flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 whitespace-nowrap"
+                >
+                  <Zap className="w-4 h-4 fill-slate-950" />
+                  <span>Ver Análisis de Eficiencia Completo</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              )}
             </div>
 
             {/* TENDENCIA DE MOVIMIENTOS */}
@@ -3895,14 +3890,21 @@ export default function App() {
         )}
 
         {activeTab === 'auditoria' && (
-          <div className="space-y-8">
-            <div className="flex items-center gap-3 p-4 bg-indigo-500/10 rounded-2xl border border-indigo-500/20">
-              <ShieldCheck className="w-6 h-6 text-indigo-400" />
-              <h2 className="text-xl font-bold text-slate-100">Auditoría y Seguridad</h2>
+          isAdminUser ? (
+            <div className="space-y-8">
+              <div className="flex items-center gap-3 p-4 bg-indigo-500/10 rounded-2xl border border-indigo-500/20">
+                <ShieldCheck className="w-6 h-6 text-indigo-400" />
+                <h2 className="text-xl font-bold text-slate-100">Auditoría y Seguridad</h2>
+              </div>
+              <p className="text-slate-400 px-2">Visualizando el log inmutable de Auditoría en tiempo real. (Consolidado también en el Dashboard).</p>
             </div>
-            {/* You would move the audit log here */}
-            <p className="text-slate-400 px-2">Visualizando el log inmutable de Auditoría en tiempo real. (Consolidado también en el Dashboard).</p>
-          </div>
+          ) : (
+            <div className="bg-slate-800/80 border border-red-500/30 rounded-2xl p-8 text-center space-y-3">
+              <ShieldAlert className="w-12 h-12 text-red-400 mx-auto" />
+              <h3 className="text-lg font-bold text-slate-100">Acceso Restringido</h3>
+              <p className="text-sm text-slate-400">Acceso Restringido solo para Administradores.</p>
+            </div>
+          )
         )}
 
         {activeTab === 'entradas' && (
