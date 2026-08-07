@@ -471,7 +471,8 @@ export default function App() {
     }
   };
 
-  const handleGoogleAuth = async (isRegistering: boolean = false) => {
+  const handleGoogleAuth = async (selectedEmail?: string, selectedName?: string, isRegisteringParam?: boolean) => {
+    const isRegistering = isRegisteringParam ?? (authMode === 'register');
     setLoginError('');
     setIsLoggingIn(true);
 
@@ -481,7 +482,7 @@ export default function App() {
       const user = result.user;
 
       const uid = user.uid;
-      const email = (user.email || '').toLowerCase();
+      const email = (user.email || selectedEmail?.trim() || customGoogleEmail.trim() || '').toLowerCase();
 
       if (!email) {
         try { await signOut(auth); } catch {}
@@ -518,19 +519,45 @@ export default function App() {
         }
       }
 
-      // 2. Control de Acceso Estricto & Eliminación de Auto-Registro en Login:
-      // Si el documento NO existe en Firestore, desautoriza la entrada inmediatamente.
-      if (!userDocSnap || !userDocSnap.exists()) {
-        try { await signOut(auth); } catch {}
-        localStorage.removeItem('tf_user_session');
-        setUserSession(null);
-        setShowGoogleModal(false);
-        setLoginError(`Acceso denegado: Tu cuenta de Google (${email}) no existe en la base de datos de Firestore. Debes registrarte primero.`);
-        setIsLoggingIn(false);
-        return;
-      }
+      let userData = userDocSnap && userDocSnap.exists() ? userDocSnap.data() : null;
 
-      const userData = userDocSnap.data();
+      // 2. Control de Acceso Estricto y Registro Automático en Firestore
+      if (!userData) {
+        if (isRegistering) {
+          // Si es Registro y el documento NO existe, crearlo automáticamente en /users
+          const newUserPayload = {
+            uid: uid,
+            email: email,
+            role: 'Operador de Bodega',
+            rol: 'Operador de Bodega',
+            nombre: user.displayName || selectedName?.trim() || email.split('@')[0],
+            usuario: email,
+            metodo: 'google',
+            activo: true,
+            createdAt: new Date().toISOString()
+          };
+
+          try {
+            await setDoc(doc(db, 'users', uid), newUserPayload);
+            userData = newUserPayload;
+          } catch (fsErr: unknown) {
+            handleFirestoreError(fsErr, OperationType.WRITE, `users/${uid}`);
+            console.error('Error al crear el documento de usuario en Firestore:', fsErr);
+            setLoginError('Error al crear la cuenta en la base de datos de Firestore.');
+            setIsLoggingIn(false);
+            return;
+          }
+        } else {
+          // Si es Login estricto y el usuario NO existe, bloquear el acceso
+          try { await signOut(auth); } catch {}
+          localStorage.removeItem('tf_user_session');
+          setUserSession(null);
+          setShowGoogleModal(false);
+          setLoginError(`Tu cuenta no existe en la base de datos. Debes registrarte primero.`);
+          setIsLoggingIn(false);
+          return;
+        }
+      }
 
       // 3. Validación de Estado de Cuenta ('activo: true')
       if (userData?.activo === false || userData?.estado === 'inactivo' || userData?.bloqueado === true) {
@@ -543,8 +570,9 @@ export default function App() {
         return;
       }
 
-      let name = userData?.nombre || user.displayName || email.split('@')[0];
-      const rol = userData?.rol || 'Operador (Google)';
+      // 4. Iniciar sesión y redirigir al dashboard sin duplicar datos
+      const name = userData?.nombre || user.displayName || selectedName?.trim() || email.split('@')[0];
+      const rol = userData?.rol || userData?.role || 'Operador de Bodega';
       const initials = name.split(' ').map((n: string) => n[0]).join('').substring(0, 2).toUpperCase() || 'G';
 
       const sessionObj: UserSession = {
@@ -557,7 +585,14 @@ export default function App() {
 
       setUserSession(sessionObj);
       localStorage.setItem('tf_user_session', JSON.stringify(sessionObj));
-      registrarAccionAuditoria('Inicio de Sesión', `Acceso autenticado con Google como ${sessionObj.nombre}`, 'emerald', sessionObj);
+      registrarAccionAuditoria(
+        'Inicio de Sesión',
+        isRegistering && (!userDocSnap || !userDocSnap.exists())
+          ? `Nuevo usuario registrado con Google: ${sessionObj.nombre}`
+          : `Acceso autenticado con Google como ${sessionObj.nombre}`,
+        'emerald',
+        sessionObj
+      );
       setShowGoogleModal(false);
     } catch (err: unknown) {
       console.warn('Google Popup SignIn error/fallback:', (err as Error)?.message || err);
@@ -2553,9 +2588,9 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   if (customGoogleEmail.trim()) {
-                    handleGoogleAuth(customGoogleEmail);
+                    handleGoogleAuth(customGoogleEmail, undefined, false);
                   } else {
-                    setShowGoogleModal(true);
+                    handleGoogleAuth(undefined, undefined, false);
                   }
                 }}
                 disabled={isLoggingIn}
@@ -2662,8 +2697,14 @@ export default function App() {
               {/* BOTÓN ESTÁNDAR REGISTRO RÁPIDO GOOGLE */}
               <button
                 type="button"
-                onClick={() => handleGoogleAuth(true)}
-                disabled={isLoggingIn}           
+                onClick={() => {
+                  if (customGoogleEmail.trim()) {
+                    handleGoogleAuth(customGoogleEmail, undefined, true);
+                  } else {
+                    handleGoogleAuth(undefined, undefined, true);
+                  }
+                }}
+                disabled={isLoggingIn}
                 className="w-full bg-white hover:bg-slate-100 text-slate-900 font-bold py-2.5 px-4 rounded-xl shadow-md border border-slate-200 transition flex items-center justify-center gap-2.5 text-xs active:scale-[0.99] disabled:opacity-75"
               >
                 <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24">
@@ -3003,7 +3044,7 @@ export default function App() {
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (customGoogleEmail.trim()) {
-                    handleGoogleAuth(customGoogleEmail);
+                    handleGoogleAuth(customGoogleEmail, undefined, authMode === 'register');
                   }
                 }}
                 className="space-y-3"
