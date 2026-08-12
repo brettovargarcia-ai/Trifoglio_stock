@@ -1099,6 +1099,7 @@ export default function App() {
           const data = docSnap.data();
           if (data.stock) setStock(data.stock);
           if (data.movimientos) setMovimientos(data.movimientos);
+          if (data.metasQuincenales) setMetasQuincenales(data.metasQuincenales);
         }
       }, (err) => {
         handleFirestoreError(err, OperationType.GET, 'wms_data/general');
@@ -1177,6 +1178,106 @@ export default function App() {
     const mesNombre = meses[monthInt - 1] || parts[1];
 
     return `LOTE-${quincena}-${mesNombre}-${year}`;
+  };
+
+  const getQuincenaKey = (fechaStr: string = hoy()) => {
+    if (!fechaStr) return '';
+    const parts = fechaStr.split('-');
+    if (parts.length < 3) return '';
+    const y = parts[0];
+    const m = parts[1];
+    const d = parseInt(parts[2], 10);
+    const q = d <= 15 ? 'Q1' : 'Q2';
+    return `${y}-${m}-${q}`;
+  };
+
+  const getQuincenaLabel = (quincenaKey: string) => {
+    const parts = quincenaKey.split('-');
+    if (parts.length === 3) {
+      const [y, m, q] = parts;
+      const meses = ['', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+      const mesNombre = meses[parseInt(m, 10)] || m;
+      const qLabel = q === 'Q1' ? 'Quincena 1 (1 - 15)' : 'Quincena 2 (16 - Fin de Mes)';
+      return `${mesNombre} ${y} - ${qLabel}`;
+    }
+    return quincenaKey;
+  };
+
+  const getQuincenaRangoFechas = (quincenaKey: string) => {
+    const parts = quincenaKey.split('-');
+    if (parts.length === 3) {
+      const [y, m, q] = parts;
+      const year = parseInt(y, 10);
+      const month = parseInt(m, 10);
+      if (q === 'Q1') {
+        return { inicio: `${y}-${m}-01`, fin: `${y}-${m}-15` };
+      } else {
+        const lastDay = new Date(year, month, 0).getDate();
+        return { inicio: `${y}-${m}-16`, fin: `${y}-${m}-${lastDay}` };
+      }
+    }
+    return { inicio: '', fin: '' };
+  };
+
+  const [metasQuincenales, setMetasQuincenales] = useState<Record<string, number>>({});
+  const quincenaActualKey = getQuincenaKey(hoy());
+  const [selectedQuincenaReporte, setSelectedQuincenaReporte] = useState(quincenaActualKey);
+
+  const metaQuincenaActual = metasQuincenales[selectedQuincenaReporte] || 50000;
+  const [inputMetaQuincena, setInputMetaQuincena] = useState(String(metaQuincenaActual));
+
+  useEffect(() => {
+    setInputMetaQuincena(String(metasQuincenales[selectedQuincenaReporte] || 50000));
+  }, [selectedQuincenaReporte, metasQuincenales]);
+
+  const quincenaRango = getQuincenaRangoFechas(selectedQuincenaReporte);
+  const totalProducidoQuincena = useMemo(() => {
+    if (!quincenaRango.inicio || !quincenaRango.fin) return 0;
+    return movimientos
+      .filter(m => m.tipo === 'entrada' && m.fecha >= quincenaRango.inicio && m.fecha <= quincenaRango.fin)
+      .reduce((acc, m) => acc + m.cantidad, 0);
+  }, [movimientos, quincenaRango]);
+
+  const porcentajeProgresoQuincena = metaQuincenaActual > 0 ? Math.min(100, Math.round((totalProducidoQuincena / metaQuincenaActual) * 100)) : 0;
+  const porcentajeRealQuincena = metaQuincenaActual > 0 ? ((totalProducidoQuincena / metaQuincenaActual) * 100).toFixed(1) : '0';
+
+  const handleGuardarMetaQuincena = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!isAdminUser) {
+      alert('Solo el administrador brettovargarcia@gmail.com puede definir metas quincenales.');
+      return;
+    }
+    const nuevaMeta = parseInt(inputMetaQuincena, 10);
+    if (isNaN(nuevaMeta) || nuevaMeta < 0) {
+      alert('Ingresa una meta numérica válida.');
+      return;
+    }
+
+    try {
+      await runTransaction(db, async (transaction) => {
+        const docRef = doc(db, 'wms_data', 'general');
+        const docSnap = await transaction.get(docRef);
+        let currentMetas: Record<string, number> = {};
+        if (docSnap.exists() && docSnap.data().metasQuincenales) {
+          currentMetas = docSnap.data().metasQuincenales;
+        }
+        const updatedMetas = {
+          ...currentMetas,
+          [selectedQuincenaReporte]: nuevaMeta
+        };
+        transaction.set(docRef, {
+          metasQuincenales: updatedMetas,
+          updatedAt: new Date().toISOString()
+        }, { merge: true });
+      });
+
+      registrarAccionAuditoria('Meta Quincenal Actualizada', `Meta para ${selectedQuincenaReporte} fijada en ${nuevaMeta.toLocaleString()} unidades`, 'indigo');
+      alert(`✅ Meta quincenal para ${getQuincenaLabel(selectedQuincenaReporte)} actualizada exitosamente a ${nuevaMeta.toLocaleString()} unidades.`);
+    } catch (error: unknown) {
+      console.error('Error al guardar meta quincenal:', error);
+      handleFirestoreError(error, OperationType.UPDATE, 'wms_data/general');
+      alert(`Error al guardar la meta quincenal: ${(error as Error).message || 'Sin conexión'}`);
+    }
   };
 
   // Lista combinada de SKUs (Maestros + con stock o registrados)
@@ -3943,9 +4044,112 @@ export default function App() {
         )}
 
         {activeTab === 'entradas' && (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-            {/* FORMULARIO */}
-            <div className="lg:col-span-7 bg-slate-800/60 border border-slate-700/60 rounded-xl p-6">
+          <div className="space-y-6">
+            {/* META DE PRODUCCIÓN QUINCENAL & PROGRESO */}
+            <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border border-slate-700/80 rounded-2xl p-6 shadow-xl">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-700/60 pb-5 mb-5">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="p-2 bg-emerald-500/10 text-emerald-400 rounded-lg border border-emerald-500/20">
+                      <TrendingUp className="w-5 h-5" />
+                    </span>
+                    <h3 className="text-base font-bold text-slate-100">Meta de Producción Quincenal</h3>
+                    {isAdminUser && (
+                      <span className="text-[10px] bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded font-semibold">
+                        Admin: brettovargarcia@gmail.com
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Período: <strong className="text-slate-200">{getQuincenaLabel(selectedQuincenaReporte)}</strong> ({quincenaRango.inicio} al {quincenaRango.fin})
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3 flex-wrap">
+                  <div>
+                    <label className="block text-[10px] uppercase font-semibold text-slate-400 mb-1">Ver Quincena</label>
+                    <select
+                      value={selectedQuincenaReporte}
+                      onChange={e => setSelectedQuincenaReporte(e.target.value)}
+                      className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                    >
+                      <option value={quincenaActualKey}>Quincena Actual ({quincenaActualKey})</option>
+                      {Array.from(new Set(movimientos.map(m => getQuincenaKey(m.fecha)))).filter(q => q !== quincenaActualKey).map(q => (
+                        <option key={q} value={q}>{getQuincenaLabel(q)}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {isAdminUser && (
+                    <form onSubmit={handleGuardarMetaQuincena} className="flex items-end gap-2">
+                      <div>
+                        <label className="block text-[10px] uppercase font-semibold text-amber-400 mb-1">Nueva Meta (Unidades)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="100"
+                          value={inputMetaQuincena}
+                          onChange={e => setInputMetaQuincena(e.target.value)}
+                          className="w-32 bg-slate-900 border border-amber-500/50 rounded-lg px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-amber-400"
+                          required
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="bg-amber-600 hover:bg-amber-500 text-white font-bold px-3.5 py-1.5 rounded-lg text-xs transition shadow"
+                      >
+                        Definir Meta
+                      </button>
+                    </form>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
+                <div className="space-y-1 bg-slate-900/60 border border-slate-800 rounded-xl p-4">
+                  <span className="text-xs text-slate-400 uppercase font-semibold block">Producido / Ingresado</span>
+                  <div className="text-2xl font-black text-emerald-400 flex items-baseline gap-2">
+                    <span>{totalProducidoQuincena.toLocaleString()}</span>
+                    <span className="text-xs font-medium text-slate-400">unidades</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400">~{Math.floor(totalProducidoQuincena / 50)} paquetes estándar</p>
+                </div>
+
+                <div className="space-y-1 bg-slate-900/60 border border-slate-800 rounded-xl p-4">
+                  <span className="text-xs text-slate-400 uppercase font-semibold block">Meta Establecida</span>
+                  <div className="text-2xl font-black text-blue-400 flex items-baseline gap-2">
+                    <span>{metaQuincenaActual.toLocaleString()}</span>
+                    <span className="text-xs font-medium text-slate-400">unidades</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400">Objetivo quincenal global</p>
+                </div>
+
+                <div className="space-y-1 bg-slate-900/60 border border-slate-800 rounded-xl p-4">
+                  <div className="flex justify-between items-center text-xs font-semibold mb-1">
+                    <span className="text-slate-300 uppercase">Progreso Quincenal</span>
+                    <span className={`font-mono font-bold ${porcentajeProgresoQuincena >= 100 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                      {porcentajeRealQuincena}%
+                    </span>
+                  </div>
+                  <div className="w-full bg-slate-800 h-3 rounded-full overflow-hidden p-0.5 border border-slate-700">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${
+                        porcentajeProgresoQuincena >= 100 ? 'bg-emerald-500 shadow-lg shadow-emerald-500/50' : 'bg-gradient-to-r from-blue-500 to-amber-500'
+                      }`}
+                      style={{ width: `${Math.min(100, porcentajeProgresoQuincena)}%` }}
+                    ></div>
+                  </div>
+                  <p className="text-[11px] text-slate-400 pt-1 flex items-center justify-between">
+                    <span>{totalProducidoQuincena >= metaQuincenaActual ? '🎉 ¡Meta cumplida!' : `Faltan ${(metaQuincenaActual - totalProducidoQuincena).toLocaleString()} un`}</span>
+                    <span>{porcentajeProgresoQuincena}%</span>
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+              {/* FORMULARIO */}
+              <div className="lg:col-span-7 bg-slate-800/60 border border-slate-700/60 rounded-xl p-6">
               <div className="border-b border-slate-700 pb-4 mb-6 flex items-start justify-between gap-3">
                 <div>
                   <h2 className="text-lg font-bold text-slate-100 flex items-center gap-2">
@@ -4220,6 +4424,7 @@ export default function App() {
               </div>
             </div>
           </div>
+        </div>
         )}
 
         {/* ════════════════════════════════════════════════════════════════════
@@ -4476,6 +4681,108 @@ export default function App() {
            ════════════════════════════════════════════════════════════════════ */}
         {activeTab === 'historial' && (
           <div className="space-y-6">
+            {/* META DE PRODUCCIÓN QUINCENAL & PROGRESO EN REPORTES */}
+            <div className="bg-gradient-to-r from-slate-900 via-slate-800 to-slate-900 border border-slate-700/80 rounded-2xl p-6 shadow-xl">
+              <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-700/60 pb-5 mb-5">
+                <div>
+                  <div className="flex items-center gap-2">
+                    <span className="p-2 bg-emerald-500/10 text-emerald-400 rounded-lg border border-emerald-500/20">
+                      <TrendingUp className="w-5 h-5" />
+                    </span>
+                    <h3 className="text-base font-bold text-slate-100">Meta de Producción Quincenal</h3>
+                    {isAdminUser && (
+                      <span className="text-[10px] bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 px-2 py-0.5 rounded font-semibold">
+                        Admin: brettovargarcia@gmail.com
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-xs text-slate-400 mt-1">
+                    Período: <strong className="text-slate-200">{getQuincenaLabel(selectedQuincenaReporte)}</strong> ({quincenaRango.inicio} al {quincenaRango.fin})
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-3 flex-wrap">
+                  <div>
+                    <label className="block text-[10px] uppercase font-semibold text-slate-400 mb-1">Ver Quincena</label>
+                    <select
+                      value={selectedQuincenaReporte}
+                      onChange={e => setSelectedQuincenaReporte(e.target.value)}
+                      className="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-blue-500"
+                    >
+                      <option value={quincenaActualKey}>Quincena Actual ({quincenaActualKey})</option>
+                      {Array.from(new Set(movimientos.map(m => getQuincenaKey(m.fecha)))).filter(q => q !== quincenaActualKey).map(q => (
+                        <option key={q} value={q}>{getQuincenaLabel(q)}</option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {isAdminUser && (
+                    <form onSubmit={handleGuardarMetaQuincena} className="flex items-end gap-2">
+                      <div>
+                        <label className="block text-[10px] uppercase font-semibold text-amber-400 mb-1">Nueva Meta (Unidades)</label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="100"
+                          value={inputMetaQuincena}
+                          onChange={e => setInputMetaQuincena(e.target.value)}
+                          className="w-32 bg-slate-900 border border-amber-500/50 rounded-lg px-3 py-1.5 text-xs text-slate-100 focus:outline-none focus:border-amber-400"
+                          required
+                        />
+                      </div>
+                      <button
+                        type="submit"
+                        className="bg-amber-600 hover:bg-amber-500 text-white font-bold px-3.5 py-1.5 rounded-lg text-xs transition shadow"
+                      >
+                        Definir Meta
+                      </button>
+                    </form>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-center">
+                <div className="space-y-1 bg-slate-900/60 border border-slate-800 rounded-xl p-4">
+                  <span className="text-xs text-slate-400 uppercase font-semibold block">Producido / Ingresado</span>
+                  <div className="text-2xl font-black text-emerald-400 flex items-baseline gap-2">
+                    <span>{totalProducidoQuincena.toLocaleString()}</span>
+                    <span className="text-xs font-medium text-slate-400">unidades</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400">~{Math.floor(totalProducidoQuincena / 50)} paquetes estándar</p>
+                </div>
+
+                <div className="space-y-1 bg-slate-900/60 border border-slate-800 rounded-xl p-4">
+                  <span className="text-xs text-slate-400 uppercase font-semibold block">Meta Establecida</span>
+                  <div className="text-2xl font-black text-blue-400 flex items-baseline gap-2">
+                    <span>{metaQuincenaActual.toLocaleString()}</span>
+                    <span className="text-xs font-medium text-slate-400">unidades</span>
+                  </div>
+                  <p className="text-[11px] text-slate-400">Objetivo quincenal global</p>
+                </div>
+
+                <div className="space-y-1 bg-slate-900/60 border border-slate-800 rounded-xl p-4">
+                  <div className="flex justify-between items-center text-xs font-semibold mb-1">
+                    <span className="text-slate-300 uppercase">Progreso Quincenal</span>
+                    <span className={`font-mono font-bold ${porcentajeProgresoQuincena >= 100 ? 'text-emerald-400' : 'text-amber-400'}`}>
+                      {porcentajeRealQuincena}%
+                    </span>
+                  </div>
+                  <div className="w-full bg-slate-800 h-3 rounded-full overflow-hidden p-0.5 border border-slate-700">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${
+                        porcentajeProgresoQuincena >= 100 ? 'bg-emerald-500 shadow-lg shadow-emerald-500/50' : 'bg-gradient-to-r from-blue-500 to-amber-500'
+                      }`}
+                      style={{ width: `${Math.min(100, porcentajeProgresoQuincena)}%` }}
+                    ></div>
+                  </div>
+                  <p className="text-[11px] text-slate-400 pt-1 flex items-center justify-between">
+                    <span>{totalProducidoQuincena >= metaQuincenaActual ? '🎉 ¡Meta cumplida!' : `Faltan ${(metaQuincenaActual - totalProducidoQuincena).toLocaleString()} un`}</span>
+                    <span>{porcentajeProgresoQuincena}%</span>
+                  </p>
+                </div>
+              </div>
+            </div>
+
             {/* FILTROS Y ACCIONES DE EXPORTACIÓN */}
             <div className="bg-slate-800/60 border border-slate-700/60 rounded-xl p-5 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-700/60 pb-4">
