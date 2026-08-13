@@ -1,5 +1,51 @@
 'use client';
 
+// Sanitizador global de console para evitar errores de referencia circular al serializar logs en el iFrame sandbox
+if (typeof window !== 'undefined') {
+  const originalLog = console.log;
+  const originalWarn = console.warn;
+  const originalError = console.error;
+
+  const safeArg = (arg: any): any => {
+    if (arg === null || arg === undefined) return arg;
+    if (typeof arg !== 'object') return arg;
+    if (arg instanceof Error) {
+      return {
+        name: arg.name,
+        message: arg.message,
+        stack: arg.stack,
+      };
+    }
+    try {
+      const seen = new WeakSet();
+      return JSON.parse(
+        JSON.stringify(arg, (key, value) => {
+          if (typeof value === 'object' && value !== null) {
+            if (seen.has(value)) {
+              return '[Circular]';
+            }
+            seen.add(value);
+          }
+          return value;
+        })
+      );
+    } catch {
+      return '[Unserializable Object]';
+    }
+  };
+
+  console.log = (...args: any[]) => {
+    originalLog(...args.map(safeArg));
+  };
+  console.warn = (...args: any[]) => {
+    originalWarn(...args.map(safeArg));
+  };
+  console.error = (...args: any[]) => {
+    originalError(...args.map(safeArg));
+  };
+}
+
+
 import React, { useState, useEffect, useMemo } from 'react';
 import { doc, onSnapshot, setDoc, getDoc, getDocFromServer, runTransaction, collection, addDoc, query, orderBy, limit } from 'firebase/firestore';
 import {
