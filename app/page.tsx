@@ -215,11 +215,11 @@ interface AccionAuditoria {
   usuarioEmail: string;
   usuarioNombre: string;
   usuarioAvatar?: string;
-  tipoAccion: 'Entrada Registrada' | 'Despacho Generado' | 'Escaneo QR' | 'Ticket Impreso' | 'Reversión' | 'Reporte Exportado' | 'Inicio de Sesión';
+  tipoAccion: 'Entrada Registrada' | 'Despacho Generado' | 'Escaneo QR' | 'Ticket Impreso' | 'Reversión' | 'Reporte Exportado' | 'Inicio de Sesión' | 'Meta Quincenal Actualizada';
   detalle: string;
   fecha: string;
   hora: string;
-  badgeColor: 'amber' | 'blue' | 'emerald' | 'purple' | 'cyan' | 'red';
+  badgeColor: 'amber' | 'blue' | 'emerald' | 'purple' | 'cyan' | 'red' | 'indigo';
   createdAt?: string;
 }
 
@@ -821,15 +821,15 @@ export default function App() {
 
   const abrirGeneradorSticker = (
     sku: string,
-    lote?: string,
-    unidades?: number,
-    paquetes?: number,
-    descripcion?: string,
-    documento?: string
+    lote?: string | null,
+    unidades?: number | null,
+    paquetes?: number | null,
+    descripcion?: string | null,
+    documento?: string | null
   ) => {
     const unPqVal = UN_PQ[sku] || 50;
-    const finalUnits = unidades !== undefined ? unidades : unPqVal;
-    const finalPaqs = paquetes !== undefined ? paquetes : Math.max(1, Math.floor(finalUnits / unPqVal));
+    const finalUnits = (unidades !== undefined && unidades !== null) ? unidades : unPqVal;
+    const finalPaqs = (paquetes !== undefined && paquetes !== null) ? paquetes : Math.max(1, Math.floor(finalUnits / unPqVal));
 
     setSelectedStickerData({
       sku,
@@ -837,7 +837,7 @@ export default function App() {
       unidades: finalUnits,
       paquetes: finalPaqs,
       descripcion: descripcion || `Empaque ${sku}`,
-      documento,
+      documento: documento || undefined,
       fechaIngreso: hoy()
     });
     setQrStickerModalOpen(true);
