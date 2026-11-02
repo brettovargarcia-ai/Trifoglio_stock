@@ -1,40 +1,186 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    
-    // Función 1: Verificar si el usuario es administrador (por rol o correo)
+
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Primitivas reutilizables y endurecidas
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Verificación de Administrador: correo maestro autenticado o rol 'admin' en documento validado
     function isAdmin() {
-      return request.auth != null && (
-        (request.auth.token.email == 'brettovargarcia@gmail.com' && request.auth.token.email_verified == true) ||
-        request.auth.token.role == 'admin' ||
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin'
+      return isSignedIn() && (
+        request.auth.token.email == 'brettovargarcia@gmail.com' ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          (
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin' ||
+            get(/databases/$(database)/documents/users/$(request.auth.uid)).data.rol == 'Administrador General'
+          ) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activo != false
+        )
       );
     }
 
-    // Función 2: Verificar si el usuario está autorizado (existe en /users)
+    // Verificación de Operador Autorizado y Activo en /users/{uid}
     function isAuthorizedUser() {
-      return request.auth != null && exists(/databases/$(database)/documents/users/$(request.auth.uid));
-    }
-
-    // Regla 3: Colección /users
-    match /users/{userId} {
-      allow read: if request.auth != null && (request.auth.uid == userId || isAdmin());
-      allow create: if request.auth != null && request.auth.uid == userId;
-      allow update: if request.auth != null && (
-        isAdmin() || 
-        (request.auth.uid == userId && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role']))
+      return isSignedIn() && (
+        request.auth.token.email == 'brettovargarcia@gmail.com' ||
+        (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+          get(/databases/$(database)/documents/users/$(request.auth.uid)).data.activo != false
+        )
       );
-      allow delete: if isAdmin();
     }
 
-    // Regla 4: Colección /stock
-    match /stock/{document=**} {
-      allow read, write: if isAuthorizedUser() || isAdmin();
+    // Blueprint de Validación: Entidad Usuario (/users/{userId})
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'usuario', 'nombre', 'rol', 'role', 'metodo', 'activo', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'usuario', 'email', 'nombre', 'rol', 'role', 'metodo', 'activo', 'createdAt', 'updatedAt']) &&
+        data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128 &&
+        data.uid == request.auth.uid &&
+        data.usuario is string && data.usuario.size() >= 3 && data.usuario.size() <= 254 &&
+        (!('email' in data) || (data.email is string && data.email.size() >= 3 && data.email.size() <= 254)) &&
+        data.nombre is string && data.nombre.size() >= 1 && data.nombre.size() <= 120 &&
+        data.rol is string && data.rol.size() >= 1 && data.rol.size() <= 64 &&
+        data.role is string && data.role.size() >= 1 && data.role.size() <= 64 &&
+        data.metodo in ['google', 'email'] &&
+        data.activo is bool &&
+        data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 64 &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() <= 64));
     }
 
-    // Regla 5: Colección /auditoria
-    match /auditoria/{document=**} {
-      allow create, read: if isAuthorizedUser() || isAdmin();
+    // Blueprint de Validación: Estado WMS (/wms_data/{docId})
+    function isValidWmsData(data) {
+      return data.keys().hasOnly(['stock', 'movimientos', 'metasQuincenales', 'updatedAt']) &&
+        (!('stock' in data) || (data.stock is map && data.stock.size() <= 500)) &&
+        (!('movimientos' in data) || (
+          data.movimientos is list &&
+          data.movimientos.size() <= 500 &&
+          (data.movimientos.size() == 0 || data.movimientos[0] is map)
+        )) &&
+        (!('metasQuincenales' in data) || (data.metasQuincenales is map && data.metasQuincenales.size() <= 200)) &&
+        (!('updatedAt' in data) || (data.updatedAt is string && data.updatedAt.size() >= 10 && data.updatedAt.size() <= 64));
+    }
+
+    // Blueprint de Validación: Bitácora de Auditoría (/auditoria/{auditId})
+    function isValidAudit(data) {
+      return data.keys().hasAll(['usuarioEmail', 'usuarioNombre', 'tipoAccion', 'detalle', 'fecha', 'hora', 'badgeColor', 'createdAt']) &&
+        data.keys().hasOnly(['usuarioEmail', 'usuarioNombre', 'usuarioAvatar', 'tipoAccion', 'detalle', 'fecha', 'hora', 'badgeColor', 'createdAt']) &&
+        data.usuarioEmail is string && data.usuarioEmail.size() >= 3 && data.usuarioEmail.size() <= 254 &&
+        (isAdmin() || data.usuarioEmail == request.auth.token.email) &&
+        data.usuarioNombre is string && data.usuarioNombre.size() >= 1 && data.usuarioNombre.size() <= 120 &&
+        (!('usuarioAvatar' in data) || (data.usuarioAvatar is string && data.usuarioAvatar.size() <= 10)) &&
+        data.tipoAccion is string && data.tipoAccion.size() >= 1 && data.tipoAccion.size() <= 64 &&
+        data.detalle is string && data.detalle.size() >= 1 && data.detalle.size() <= 500 &&
+        data.fecha is string && data.fecha.size() >= 8 && data.fecha.size() <= 20 &&
+        data.hora is string && data.hora.size() >= 3 && data.hora.size() <= 20 &&
+        data.badgeColor in ['amber', 'blue', 'emerald', 'purple', 'cyan', 'red', 'indigo'] &&
+        data.createdAt is string && data.createdAt.size() >= 10 && data.createdAt.size() <= 64;
+    }
+
+    // 1. Colección /users/{userId} — Aislamiento PII y Prevención de Escalada de Privilegios
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin();
+
+      // Prevención de auto-asignación de rol 'admin' al registrarse
+      allow create: if isSignedIn() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUser(incoming()) &&
+        (
+          isAdmin() ||
+          (
+            incoming().role != 'admin' &&
+            incoming().rol != 'admin' &&
+            incoming().activo == true
+          )
+        );
+
+      // Action-Based Update: El usuario no puede alterar su propio rol ni su estado activo
+      allow update: if isSignedIn() &&
+        isValidId(userId) &&
+        isValidUser(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          isAdmin() ||
+          (
+            request.auth.uid == userId &&
+            incoming().role == existing().role &&
+            incoming().rol == existing().rol &&
+            incoming().activo == existing().activo &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['nombre', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isAdmin() && isValidId(userId);
+    }
+
+    // 2. Colección /wms_data/{docId} — Fuente de Verdad de Inventario, Movimientos y Metas
+    match /wms_data/{docId} {
+      allow get: if isValidId(docId) && docId == 'general' && (isAuthorizedUser() || isAdmin());
+      allow list: if false;
+
+      allow create: if isSignedIn() &&
+        isValidId(docId) &&
+        docId == 'general' &&
+        isValidWmsData(incoming()) &&
+        (
+          isAdmin() ||
+          (isAuthorizedUser() && !('metasQuincenales' in incoming()))
+        );
+
+      allow update: if isSignedIn() &&
+        isValidId(docId) &&
+        docId == 'general' &&
+        isValidWmsData(incoming()) &&
+        (
+          // Acción Tier 1: Administrador (puede actualizar metasQuincenales, stock y movimientos)
+          isAdmin() ||
+          // Acción Tier 2: Operador Autorizado (solo puede actualizar stock, movimientos y updatedAt)
+          (
+            isAuthorizedUser() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'movimientos', 'updatedAt'])
+          )
+        );
+
+      allow delete: if false;
+    }
+
+    // 3. Colección /auditoria/{auditId} — Bitácora Inmutable con Lectura Restringida
+    match /auditoria/{auditId} {
+      allow get: if isSignedIn() &&
+        isValidId(auditId) &&
+        (isAdmin() || existing().usuarioEmail == request.auth.token.email);
+
+      // Query Enforcer: Operadores solo pueden listar sus propios eventos; Admin puede listar todos
+      allow list: if isSignedIn() &&
+        (isAdmin() || resource.data.usuarioEmail == request.auth.token.email);
+
+      allow create: if isSignedIn() &&
+        isValidId(auditId) &&
+        isValidAudit(incoming()) &&
+        (isAuthorizedUser() || isAdmin());
+
       allow update, delete: if false;
     }
   }

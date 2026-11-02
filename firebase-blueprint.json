@@ -2,68 +2,140 @@
   "entities": {
     "users": {
       "title": "Usuarios del Sistema",
-      "description": "Perfiles y credenciales de acceso de usuarios registrados",
+      "description": "Perfiles y credenciales de acceso de usuarios autenticados en Firebase Auth",
       "type": "object",
       "properties": {
-        "usuario": { "type": "string" },
-        "nombre": { "type": "string" },
-        "rol": { "type": "string" },
-        "metodo": { "type": "string" },
-        "createdAt": { "type": "string" }
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "usuario": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "nombre": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "rol": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "role": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "metodo": {
+          "type": "string",
+          "enum": ["google", "email"],
+          "maxLength": 32
+        },
+        "activo": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 64
+        }
       },
-      "required": ["usuario", "nombre"]
+      "required": ["uid", "usuario", "nombre", "rol", "role", "metodo", "activo", "createdAt"]
     },
     "wms_data": {
       "title": "Datos WMS de la Planta",
-      "description": "Estado consolidado de stock, movimientos y auditoría",
+      "description": "Estado consolidado de stock, movimientos acotados (máx 500) y metas quincenales",
       "type": "object",
       "properties": {
-        "stock": { "type": "object" },
-        "movimientos": { "type": "array" },
-        "accionesAuditoria": { "type": "array" },
-        "updatedAt": { "type": "string" }
-      }
-    },
-    "stock": {
-      "title": "Stock de SKUs",
-      "description": "Cantidad de unidades en inventario por SKU",
-      "type": "object",
-      "properties": {
-        "sku": { "type": "string" },
-        "cantidad": { "type": "number" },
-        "ultimaActualizacion": { "type": "string" }
+        "stock": {
+          "type": "object",
+          "description": "Mapa de unidades disponibles por SKU"
+        },
+        "movimientos": {
+          "type": "array",
+          "description": "Historial de los últimos 500 movimientos de entrada y salida"
+        },
+        "metasQuincenales": {
+          "type": "object",
+          "description": "Metas de producción por quincena definidas por administración"
+        },
+        "updatedAt": {
+          "type": "string",
+          "maxLength": 64
+        }
       },
-      "required": ["sku", "cantidad"]
-    },
-    "movimientos": {
-      "title": "Movimientos de Bodega",
-      "description": "Registro de entradas y despachos de inventario",
-      "type": "object",
-      "properties": {
-        "fecha": { "type": "string" },
-        "hora": { "type": "string" },
-        "tipo": { "type": "string" },
-        "sku": { "type": "string" },
-        "cantidad": { "type": "number" },
-        "guiaOEmpaque": { "type": "string" },
-        "lote": { "type": "string" },
-        "destinoONota": { "type": "string" },
-        "operador": { "type": "string" }
-      },
-      "required": ["fecha", "tipo", "sku", "cantidad"]
+      "required": ["updatedAt"]
     },
     "acciones_auditoria": {
       "title": "Auditoría de Actividad",
-      "description": "Historial de acciones registradas en el sistema",
+      "description": "Bitácora inmutable de acciones registradas en el sistema",
       "type": "object",
       "properties": {
-        "fecha": { "type": "string" },
-        "hora": { "type": "string" },
-        "tipoAccion": { "type": "string" },
-        "detalle": { "type": "string" },
-        "usuario": { "type": "string" }
+        "usuarioEmail": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 254
+        },
+        "usuarioNombre": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "usuarioAvatar": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "tipoAccion": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "detalle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "fecha": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "hora": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "badgeColor": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "createdAt": {
+          "type": "string",
+          "maxLength": 64
+        }
       },
-      "required": ["fecha", "tipoAccion", "detalle"]
+      "required": ["usuarioEmail", "usuarioNombre", "tipoAccion", "detalle", "fecha", "hora", "badgeColor", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/users" },
+      "description": "Perfiles de operadores y administradores indexados por Firebase Auth UID"
+    },
+    "/wms_data/{docId}": {
+      "schema": { "$ref": "#/entities/wms_data" },
+      "description": "Documento maestro 'general' con estado de inventario, movimientos y metas quincenales"
+    },
+    "/auditoria/{auditId}": {
+      "schema": { "$ref": "#/entities/acciones_auditoria" },
+      "description": "Colección inmutable de registros de auditoría operativa"
     }
   }
 }

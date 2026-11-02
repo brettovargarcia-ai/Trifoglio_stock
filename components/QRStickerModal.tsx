@@ -58,6 +58,7 @@ export default function QRStickerModal({
   const [copied, setCopied] = useState(false);
   const [copiarPayloadStr, setCopiarPayloadStr] = useState('');
   const [numEtiquetasPDF, setNumEtiquetasPDF] = useState<number>(1);
+  const [printNotice, setPrintNotice] = useState<string | null>(null);
   const printRef = useRef<HTMLDivElement>(null);
 
   // Sincronizar campos cuando cambia initialData o isOpen
@@ -231,178 +232,207 @@ export default function QRStickerModal({
     doc.save(`sticker_qr_trifoglio_${sku}_${lote || 'std'}.pdf`);
   };
 
-  // 3. handleImprimirDirecto con @page { size: 80mm 50mm; margin: 0; }
+  // 3. handleImprimirDirecto mediante iframe oculto compatible con sandbox (sin window.open ni alert)
   const handleImprimirDirecto = () => {
-    const printWindow = window.open('', '_blank', 'width=600,height=600');
-    if (!printWindow) {
-      alert("Por favor permite las ventanas emergentes para imprimir la etiqueta.");
-      return;
-    }
+    try {
+      const iframe = document.createElement('iframe');
+      iframe.style.position = 'fixed';
+      iframe.style.right = '0';
+      iframe.style.bottom = '0';
+      iframe.style.width = '0';
+      iframe.style.height = '0';
+      iframe.style.border = '0';
+      document.body.appendChild(iframe);
 
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>Imprimir Sticker QR - TRIFOGLIO EC - ${sku}</title>
-          <style>
-            @page {
-              size: 80mm 50mm;
-              margin: 0;
-            }
-            * {
-              box-sizing: border-box;
-            }
-            html, body {
-              width: 80mm;
-              height: 50mm;
-              margin: 0;
-              padding: 0;
-              font-family: Arial, Helvetica, sans-serif;
-              background: #ffffff;
-              color: #0f172a;
-              -webkit-print-color-adjust: exact;
-              print-color-adjust: exact;
-            }
-            .sticker {
-              width: 80mm;
-              height: 50mm;
-              padding: 2.5mm 3.5mm;
-              display: flex;
-              flex-direction: column;
-              justify-content: space-between;
-              overflow: hidden;
-            }
-            .header {
-              background: #0f172a;
-              color: #ffffff;
-              padding: 1.5mm 3mm;
-              font-size: 9px;
-              font-weight: bold;
-              letter-spacing: 0.5px;
-              display: flex;
-              justify-content: space-between;
-              align-items: center;
-              border-radius: 2px;
-            }
-            .header-tag {
-              color: #10b981;
-              font-size: 8px;
-            }
-            .content {
-              display: flex;
-              align-items: center;
-              gap: 3mm;
-              margin-top: 1.5mm;
-              flex: 1;
-            }
-            .qr-container {
-              width: 30mm;
-              height: 30mm;
-              flex-shrink: 0;
-            }
-            .qr-container img {
-              width: 100%;
-              height: 100%;
-              object-fit: contain;
-            }
-            .info-container {
-              flex: 1;
-              display: flex;
-              flex-direction: column;
-              justify-content: center;
-            }
-            .label-title {
-              font-size: 7px;
-              font-weight: bold;
-              color: #64748b;
-              text-transform: uppercase;
-              margin-bottom: 0.5mm;
-            }
-            .sku-code {
-              font-size: 13px;
-              font-weight: 800;
-              color: #0f172a;
-              line-height: 1.1;
-            }
-            .lote-code {
-              font-size: 10px;
-              font-weight: bold;
-              color: #d97706;
-              margin-top: 0.8mm;
-            }
-            .qty-box {
-              background: #f1f5f9;
-              padding: 1.2mm 2mm;
-              border-radius: 3px;
-              margin-top: 1.2mm;
-              border: 1px solid #e2e8f0;
-            }
-            .qty-text {
-              font-size: 9.5px;
-              font-weight: 800;
-              color: #0f172a;
-            }
-            .paq-text {
-              font-size: 8px;
-              font-weight: bold;
-              color: #475569;
-              margin-left: 1mm;
-            }
-            .footer {
-              font-size: 7px;
-              color: #64748b;
-              display: flex;
-              justify-content: space-between;
-              border-top: 0.5px solid #cbd5e1;
-              padding-top: 1mm;
-              margin-top: 1mm;
-            }
-          </style>
-        </head>
-        <body>
-          <div class="sticker">
-            <div class="header">
-              <span>TRIFOGLIO EC</span>
-              <span class="header-tag">ETIQUETA BODEGA</span>
-            </div>
-            <div class="content">
-              <div class="qr-container">
-                <img src="${qrDataUrl}" alt="QR Code" />
+      const doc = iframe.contentWindow?.document;
+      if (!doc) {
+        document.body.removeChild(iframe);
+        handleDescargarStickerPDF();
+        setPrintNotice('Etiqueta generada en PDF listo para impresión térmica (80mm x 50mm).');
+        setTimeout(() => setPrintNotice(null), 4000);
+        return;
+      }
+
+      doc.open();
+      doc.write(`
+        <!DOCTYPE html>
+        <html>
+          <head>
+            <title>Imprimir Sticker QR - TRIFOGLIO EC - ${sku}</title>
+            <style>
+              @page {
+                size: 80mm 50mm;
+                margin: 0;
+              }
+              * {
+                box-sizing: border-box;
+              }
+              html, body {
+                width: 80mm;
+                height: 50mm;
+                margin: 0;
+                padding: 0;
+                font-family: Arial, Helvetica, sans-serif;
+                background: #ffffff;
+                color: #0f172a;
+                -webkit-print-color-adjust: exact;
+                print-color-adjust: exact;
+              }
+              .sticker {
+                width: 80mm;
+                height: 50mm;
+                padding: 2.5mm 3.5mm;
+                display: flex;
+                flex-direction: column;
+                justify-content: space-between;
+                overflow: hidden;
+              }
+              .header {
+                background: #0f172a;
+                color: #ffffff;
+                padding: 1.5mm 3mm;
+                font-size: 9px;
+                font-weight: bold;
+                letter-spacing: 0.5px;
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                border-radius: 2px;
+              }
+              .header-tag {
+                color: #10b981;
+                font-size: 8px;
+              }
+              .content {
+                display: flex;
+                align-items: center;
+                gap: 3mm;
+                margin-top: 1.5mm;
+                flex: 1;
+              }
+              .qr-container {
+                width: 30mm;
+                height: 30mm;
+                flex-shrink: 0;
+              }
+              .qr-container img {
+                width: 100%;
+                height: 100%;
+                object-fit: contain;
+              }
+              .info-container {
+                flex: 1;
+                display: flex;
+                flex-direction: column;
+                justify-content: center;
+              }
+              .label-title {
+                font-size: 7px;
+                font-weight: bold;
+                color: #64748b;
+                text-transform: uppercase;
+                margin-bottom: 0.5mm;
+              }
+              .sku-code {
+                font-size: 13px;
+                font-weight: 800;
+                color: #0f172a;
+                line-height: 1.1;
+              }
+              .lote-code {
+                font-size: 10px;
+                font-weight: bold;
+                color: #d97706;
+                margin-top: 0.8mm;
+              }
+              .qty-box {
+                background: #f1f5f9;
+                padding: 1.2mm 2mm;
+                border-radius: 3px;
+                margin-top: 1.2mm;
+                border: 1px solid #e2e8f0;
+              }
+              .qty-text {
+                font-size: 9.5px;
+                font-weight: 800;
+                color: #0f172a;
+              }
+              .paq-text {
+                font-size: 8px;
+                font-weight: bold;
+                color: #475569;
+                margin-left: 1mm;
+              }
+              .footer {
+                font-size: 7px;
+                color: #64748b;
+                display: flex;
+                justify-content: space-between;
+                border-top: 0.5px solid #cbd5e1;
+                padding-top: 1mm;
+                margin-top: 1mm;
+              }
+            </style>
+          </head>
+          <body>
+            <div class="sticker">
+              <div class="header">
+                <span>TRIFOGLIO EC</span>
+                <span class="header-tag">ETIQUETA BODEGA</span>
               </div>
-              <div class="info-container">
-                <div class="label-title">SKU / EMPAQUE</div>
-                <div class="sku-code">${sku.toUpperCase()}</div>
-                ${lote ? `<div class="lote-code">LOTE: #${lote.toUpperCase()}</div>` : ''}
-                <div class="qty-box">
-                  <span class="qty-text">UNIDADES: ${unidades.toLocaleString()}</span>
-                  <span class="paq-text">(${paquetes} paq)</span>
+              <div class="content">
+                <div class="qr-container">
+                  <img src="${qrDataUrl}" alt="QR Code" />
+                </div>
+                <div class="info-container">
+                  <div class="label-title">SKU / EMPAQUE</div>
+                  <div class="sku-code">${sku.toUpperCase()}</div>
+                  ${lote ? `<div class="lote-code">LOTE: #${lote.toUpperCase()}</div>` : ''}
+                  <div class="qty-box">
+                    <span class="qty-text">UNIDADES: ${unidades.toLocaleString()}</span>
+                    <span class="paq-text">(${paquetes} paq)</span>
+                  </div>
                 </div>
               </div>
+              <div class="footer">
+                <span>F.Ing: ${fecha} ${documento ? `| Doc: ${documento}` : ''}</span>
+                <span>PLANTA EC</span>
+              </div>
             </div>
-            <div class="footer">
-              <span>F.Ing: ${fecha} ${documento ? `| Doc: ${documento}` : ''}</span>
-              <span>PLANTA EC</span>
-            </div>
-          </div>
-          <script>
-            setTimeout(() => {
-              window.print();
-              window.close();
-            }, 250);
-          </script>
-        </body>
-      </html>
-    `);
+          </body>
+        </html>
+      `);
+      doc.close();
 
-    printWindow.document.close();
+      setTimeout(() => {
+        try {
+          iframe.contentWindow?.focus();
+          iframe.contentWindow?.print();
+          setPrintNotice('Diálogo de impresión térmica iniciado (80mm x 50mm).');
+        } catch {
+          handleDescargarStickerPDF();
+          setPrintNotice('Se descargó el PDF térmico (80mm x 50mm) para impresión directa.');
+        } finally {
+          setTimeout(() => {
+            if (document.body.contains(iframe)) {
+              document.body.removeChild(iframe);
+            }
+          }, 1500);
+          setTimeout(() => setPrintNotice(null), 4000);
+        }
+      }, 300);
 
-    // 4. Disparar callback onRegisterAudit con 'Ticket Impreso'
-    if (onRegisterAudit) {
-      onRegisterAudit(
-        'Ticket Impreso',
-        `Sticker QR Impresión Directa Térmica para SKU ${sku} (Lote: ${lote || 'S/L'})`,
-        'purple'
-      );
+      if (onRegisterAudit) {
+        onRegisterAudit(
+          'Ticket Impreso',
+          `Sticker QR Impresión Directa Térmica para SKU ${sku} (Lote: ${lote || 'S/L'})`,
+          'purple'
+        );
+      }
+    } catch {
+      handleDescargarStickerPDF();
+      setPrintNotice('Etiqueta descargada en formato PDF térmico (80mm x 50mm).');
+      setTimeout(() => setPrintNotice(null), 4000);
     }
   };
 
@@ -667,8 +697,8 @@ export default function QRStickerModal({
         {/* Pie del Modal con Botones de Impresión */}
         <div className="p-4 bg-slate-950 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
           <div className="text-xs text-slate-400 flex items-center gap-2">
-            <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <span>Listo para escaneo automático en bodega</span>
+            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>{printNotice || 'Listo para escaneo automático en bodega'}</span>
           </div>
 
           <div className="flex items-center gap-2.5 w-full sm:w-auto">
