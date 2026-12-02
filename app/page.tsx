@@ -189,6 +189,17 @@ const COLORS_PIE = [
   '#64748b'  // slate-500
 ];
 
+const PIE_TOOLTIP_STYLES = [
+  { text: 'text-emerald-400', border: 'border-emerald-500/60' },
+  { text: 'text-blue-400', border: 'border-blue-500/60' },
+  { text: 'text-amber-400', border: 'border-amber-500/60' },
+  { text: 'text-purple-400', border: 'border-purple-500/60' },
+  { text: 'text-pink-400', border: 'border-pink-500/60' },
+  { text: 'text-cyan-400', border: 'border-cyan-500/60' },
+  { text: 'text-orange-400', border: 'border-orange-500/60' },
+  { text: 'text-slate-300', border: 'border-slate-500/60' }
+];
+
 const UN_PQ: Record<string, number> = {
   '40002249': 100,
   '40002252': 50,
@@ -1293,6 +1304,22 @@ export default function App() {
   const quincenaActualKey = getQuincenaKey(hoy());
   const [selectedQuincenaReporte, setSelectedQuincenaReporte] = useState(quincenaActualKey);
 
+  // Filtro mensual para la gráfica de Mayores Entregas por SKU (Mes actual por defecto, con opción 'TODOS' para Total Histórico)
+  const mesActualKey = hoy().slice(0, 7);
+  const [mesFiltroEntregas, setMesFiltroEntregas] = useState<string>(mesActualKey);
+
+  const formatMesLabel = (mesKey: string) => {
+    if (mesKey === 'TODOS') return 'Total Histórico';
+    const parts = mesKey.split('-');
+    if (parts.length === 2) {
+      const [y, m] = parts;
+      const meses = ['', 'Enero', 'Febrero', 'Marzo', 'Abril', 'Mayo', 'Junio', 'Julio', 'Agosto', 'Septiembre', 'Octubre', 'Noviembre', 'Diciembre'];
+      const mesNombre = meses[parseInt(m, 10)] || m;
+      return `${mesNombre} ${y}`;
+    }
+    return mesKey;
+  };
+
   const metaQuincenaActual = metasQuincenales[selectedQuincenaReporte] || 50000;
   const [inputMetaQuincena, setInputMetaQuincena] = useState(String(metaQuincenaActual));
 
@@ -1807,38 +1834,74 @@ export default function App() {
       const topSkus = items.slice(0, 6);
       const otrosCant = items.slice(6).reduce((acc, item) => acc + item.value, 0);
       return [
-        ...topSkus.map(item => ({
+        ...topSkus.map((item, idx) => ({
           ...item,
-          porcentaje: Number(((item.value / total) * 100).toFixed(1))
+          porcentaje: Number(((item.value / total) * 100).toFixed(1)),
+          colorIndex: idx % COLORS_PIE.length
         })),
         {
           name: 'Otros SKUs',
           sku: 'Otros',
           value: otrosCant,
           cantidad: otrosCant,
-          porcentaje: Number(((otrosCant / total) * 100).toFixed(1))
+          porcentaje: Number(((otrosCant / total) * 100).toFixed(1)),
+          colorIndex: 6 % COLORS_PIE.length
         }
       ];
     }
 
-    return items.map(item => ({
+    return items.map((item, idx) => ({
       ...item,
-      porcentaje: Number(((item.value / total) * 100).toFixed(1))
+      porcentaje: Number(((item.value / total) * 100).toFixed(1)),
+      colorIndex: idx % COLORS_PIE.length
     }));
   }, [stock]);
 
-  const datosEntregasPorSku = useMemo(() => {
+  const mesesDisponiblesEntregas = useMemo(() => {
+    const setMeses = new Set<string>();
+    if (mesActualKey) setMeses.add(mesActualKey);
+    movimientos.forEach(m => {
+      if (m.tipo === 'salida' && typeof m.fecha === 'string' && /^\d{4}-\d{2}/.test(m.fecha)) {
+        setMeses.add(m.fecha.slice(0, 7));
+      }
+    });
+    return Array.from(setMeses).sort((a, b) => b.localeCompare(a));
+  }, [movimientos, mesActualKey]);
+
+  const resumenEntregasPorSku = useMemo(() => {
+    const salidasFiltradas = movimientos.filter(m => {
+      if (m.tipo !== 'salida') return false;
+      if (mesFiltroEntregas === 'TODOS') return true;
+      return typeof m.fecha === 'string' && m.fecha.startsWith(mesFiltroEntregas);
+    });
+
     const map: Record<string, number> = {};
-    movimientos
-      .filter(m => m.tipo === 'salida')
-      .forEach(m => {
-        map[m.sku] = (map[m.sku] || 0) + m.cantidad;
-      });
-    return Object.entries(map)
-      .map(([sku, cant]) => ({ sku, cantidad: cant }))
-      .sort((a, b) => b.cantidad - a.cantidad)
-      .slice(0, 8);
-  }, [movimientos]);
+    let totalUnidades = 0;
+
+    salidasFiltradas.forEach(m => {
+      const qty = Number(m.cantidad) || 0;
+      map[m.sku] = (map[m.sku] || 0) + qty;
+      totalUnidades += qty;
+    });
+
+    const ranked = Object.entries(map)
+      .map(([sku, cant]) => ({
+        sku,
+        cantidad: cant,
+        porcentaje: totalUnidades > 0 ? Number(((cant / totalUnidades) * 100).toFixed(1)) : 0
+      }))
+      .sort((a, b) => b.cantidad - a.cantidad);
+
+    return {
+      topSkus: ranked.slice(0, 8).map((item, idx) => ({ ...item, esLider: idx === 0 })),
+      referenciaLider: ranked.length > 0 ? ranked[0] : null,
+      totalUnidades,
+      totalDespachos: salidasFiltradas.length,
+      totalReferencias: ranked.length
+    };
+  }, [movimientos, mesFiltroEntregas]);
+
+  const datosEntregasPorSku = resumenEntregasPorSku.topSkus;
 
   const datosTendenciaFechas = useMemo(() => {
     const map: Record<string, { fecha: string; entregas: number; entradas: number }> = {};
@@ -4181,17 +4244,31 @@ export default function App() {
                                   ))}
                                 </Pie>
                                 <Tooltip
-                                  formatter={(value: any, name: any, item: any) => {
-                                    const pct = item?.payload?.porcentaje ? ` (${item.payload.porcentaje}%)` : '';
-                                    const labelName = item?.payload?.name || name || 'SKU';
-                                    return [`${Number(value || 0).toLocaleString()} un${pct}`, labelName];
-                                  }}
-                                  contentStyle={{
-                                    backgroundColor: '#0f172a',
-                                    borderColor: '#334155',
-                                    color: '#f1f5f9',
-                                    borderRadius: '8px',
-                                    fontSize: '12px'
+                                  content={({ active, payload }) => {
+                                    if (!active || !payload || payload.length === 0) return null;
+                                    const item = payload[0]?.payload as {
+                                      name?: string;
+                                      sku?: string;
+                                      value?: number;
+                                      porcentaje?: number;
+                                      colorIndex?: number;
+                                    } | undefined;
+                                    if (!item) return null;
+                                    const styleIdx = typeof item.colorIndex === 'number' ? item.colorIndex : 0;
+                                    const sliceTheme = PIE_TOOLTIP_STYLES[styleIdx % PIE_TOOLTIP_STYLES.length];
+                                    const titulo = item.sku === 'Otros' ? (item.name || 'Otros SKUs') : `SKU ${item.name || item.sku || ''}`;
+                                    return (
+                                      <div
+                                        className={`rounded-lg border px-3 py-2 shadow-xl bg-slate-950/95 text-xs ${sliceTheme.border}`}
+                                      >
+                                        <p className="font-semibold text-slate-200 mb-1">
+                                          {titulo}
+                                        </p>
+                                        <p className={`font-mono font-bold tabular-nums text-sm ${sliceTheme.text}`}>
+                                          Stock: {Number(item.value || 0).toLocaleString()} un ({item.porcentaje ?? 0}%)
+                                        </p>
+                                      </div>
+                                    );
                                   }}
                                 />
                                 <Legend
@@ -4226,34 +4303,146 @@ export default function App() {
                       className="bg-slate-800/70 border border-slate-700/70 rounded-2xl shadow-lg overflow-hidden"
                     >
                       <div className="p-4 flex items-center justify-between gap-2 bg-slate-800/90 border-b border-slate-700/60">
-                        <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2">
-                          <Truck className="w-4 h-4 text-blue-400" />
-                          Mayores Entregas por SKU
+                        <h3 className="text-sm font-bold text-slate-100 flex items-center gap-2 min-w-0">
+                          <Truck className="w-4 h-4 text-blue-400 flex-shrink-0" />
+                          <span className="truncate">Mayores Entregas por SKU</span>
                         </h3>
                         <button
                           type="button"
                           onClick={() => toggleDashboardBox('entregasSkuChart')}
-                          className="px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-700 text-slate-300 hover:text-white text-xs font-semibold flex items-center gap-1 transition cursor-pointer"
+                          className="px-2.5 py-1 rounded-lg bg-slate-900/80 border border-slate-700 text-slate-300 hover:text-white text-xs font-semibold flex items-center gap-1 whitespace-nowrap transition cursor-pointer flex-shrink-0"
                         >
                           <span>Ocultar</span>
                           <ChevronUp className="w-3.5 h-3.5" />
                         </button>
                       </div>
+
+                      {/* Barra de selección de período mensual / total histórico */}
+                      <div className="px-4 py-2.5 bg-slate-900/40 border-b border-slate-700/50 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0 flex-1">
+                          <Calendar className="w-3.5 h-3.5 text-slate-400 flex-shrink-0" />
+                          <select
+                            aria-label="Filtrar mayores entregas por mes"
+                            value={mesFiltroEntregas}
+                            onChange={(e) => setMesFiltroEntregas(e.target.value)}
+                            className="w-full min-w-0 bg-slate-900 border border-slate-700 text-slate-200 text-xs font-medium rounded-lg px-2.5 py-1.5 focus:outline-none focus:border-blue-500 transition cursor-pointer"
+                          >
+                            <option value={mesActualKey}>
+                              Mes Actual — {formatMesLabel(mesActualKey)}
+                            </option>
+                            <option value="TODOS">Total Histórico (Todos los meses)</option>
+                            {mesesDisponiblesEntregas
+                              .filter(mes => mes !== mesActualKey)
+                              .map(mes => (
+                                <option key={mes} value={mes}>
+                                  {formatMesLabel(mes)}
+                                </option>
+                              ))}
+                          </select>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setMesFiltroEntregas(mesFiltroEntregas === 'TODOS' ? mesActualKey : 'TODOS')}
+                          className="px-2.5 py-1.5 rounded-lg bg-slate-900/90 border border-slate-700 hover:border-blue-500/60 text-slate-300 hover:text-blue-300 text-[11px] font-semibold whitespace-nowrap transition cursor-pointer flex-shrink-0"
+                        >
+                          {mesFiltroEntregas === 'TODOS' ? 'Mes actual' : 'Histórico'}
+                        </button>
+                      </div>
+
                       <div className="p-4">
                         {datosEntregasPorSku.length > 0 ? (
-                          <div className="h-64 w-full">
-                            <ResponsiveContainer width="100%" height="100%">
-                              <BarChart data={datosEntregasPorSku} margin={{ bottom: 15 }}>
-                                <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
-                                <XAxis dataKey="sku" tick={{ fill: '#94a3b8', fontSize: 9 }} angle={-30} textAnchor="end" />
-                                <YAxis tick={{ fill: '#94a3b8', fontSize: 10 }} />
-                                <Tooltip contentStyle={{ backgroundColor: '#0f172a', borderColor: '#334155', color: '#f1f5f9', borderRadius: '8px' }} />
-                                <Bar dataKey="cantidad" fill="#3b82f6" radius={[4, 4, 0, 0]} />
-                              </BarChart>
-                            </ResponsiveContainer>
-                          </div>
+                          <>
+                            {/* Franja ejecutiva: Referencia líder y total del período */}
+                            {resumenEntregasPorSku.referenciaLider && (
+                              <div className="grid grid-cols-2 gap-3 pb-3 mb-3 border-b border-slate-700/50">
+                                <div className="min-w-0">
+                                  <p className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
+                                    Referencia líder
+                                  </p>
+                                  <p className="text-sm font-bold text-slate-100 font-mono tabular-nums truncate mt-0.5">
+                                    {resumenEntregasPorSku.referenciaLider.sku}
+                                  </p>
+                                  <p className="text-[11px] text-slate-400 font-mono tabular-nums">
+                                    {resumenEntregasPorSku.referenciaLider.cantidad.toLocaleString()} un · {resumenEntregasPorSku.referenciaLider.porcentaje}%
+                                  </p>
+                                </div>
+                                <div className="min-w-0 border-l border-slate-700/50 pl-3">
+                                  <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+                                    {mesFiltroEntregas === 'TODOS' ? 'Total histórico' : 'Total del mes'}
+                                  </p>
+                                  <p className="text-sm font-bold text-blue-300 font-mono tabular-nums mt-0.5">
+                                    {resumenEntregasPorSku.totalUnidades.toLocaleString()} un
+                                  </p>
+                                  <p className="text-[11px] text-slate-400 tabular-nums truncate">
+                                    {resumenEntregasPorSku.totalDespachos} {resumenEntregasPorSku.totalDespachos === 1 ? 'despacho' : 'despachos'} · {resumenEntregasPorSku.totalReferencias} SKU
+                                  </p>
+                                </div>
+                              </div>
+                            )}
+
+                            <div className="h-56 w-full">
+                              <ResponsiveContainer width="100%" height="100%">
+                                <BarChart data={datosEntregasPorSku} margin={{ top: 6, right: 6, left: -10, bottom: 15 }}>
+                                  <CartesianGrid strokeDasharray="3 3" stroke="#334155" />
+                                  <XAxis dataKey="sku" tick={{ fill: '#94a3b8', fontSize: 9 }} angle={-30} textAnchor="end" />
+                                  <YAxis tick={{ fill: '#94a3b8', fontSize: 10 }} />
+                                  <Tooltip
+                                    cursor={{ fill: 'rgba(148, 163, 184, 0.12)' }}
+                                    content={({ active, payload, label }) => {
+                                      if (!active || !payload || payload.length === 0) return null;
+                                      const item = payload[0]?.payload as { sku: string; cantidad: number; porcentaje: number; esLider?: boolean } | undefined;
+                                      if (!item) return null;
+                                      const isLeaderBar = Boolean(item.esLider);
+                                      return (
+                                        <div
+                                          className={`rounded-lg border px-3 py-2 shadow-xl bg-slate-950/95 text-xs ${
+                                            isLeaderBar ? 'border-emerald-500/60' : 'border-blue-500/60'
+                                          }`}
+                                        >
+                                          <p className="font-semibold text-slate-200 mb-1">
+                                            SKU {label} · {formatMesLabel(mesFiltroEntregas)}
+                                          </p>
+                                          <p
+                                            className={`font-mono font-bold tabular-nums text-sm ${
+                                              isLeaderBar ? 'text-emerald-400' : 'text-blue-400'
+                                            }`}
+                                          >
+                                            Entregado: {Number(item.cantidad || 0).toLocaleString()} un ({item.porcentaje ?? 0}%)
+                                          </p>
+                                        </div>
+                                      );
+                                    }}
+                                  />
+                                  <Bar dataKey="cantidad" fill="#3b82f6" radius={[4, 4, 0, 0]}>
+                                    {datosEntregasPorSku.map((entry, idx) => (
+                                      <Cell
+                                        key={`entrega-bar-${entry.sku}`}
+                                        fill={idx === 0 ? '#10b981' : '#3b82f6'}
+                                      />
+                                    ))}
+                                  </Bar>
+                                </BarChart>
+                              </ResponsiveContainer>
+                            </div>
+                          </>
                         ) : (
-                          <p className="text-xs text-slate-500 text-center py-10">Sin despachos registrados</p>
+                          <div className="py-10 text-center space-y-3">
+                            <p className="text-xs text-slate-400">
+                              {mesFiltroEntregas === 'TODOS'
+                                ? 'Sin despachos registrados en el historial'
+                                : `Sin entregas registradas en ${formatMesLabel(mesFiltroEntregas)}`}
+                            </p>
+                            {mesFiltroEntregas !== 'TODOS' && (
+                              <button
+                                type="button"
+                                onClick={() => setMesFiltroEntregas('TODOS')}
+                                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-blue-600/20 border border-blue-500/40 text-blue-300 hover:bg-blue-600/30 text-xs font-semibold transition cursor-pointer"
+                              >
+                                <History className="w-3.5 h-3.5" />
+                                <span>Ver Total Histórico</span>
+                              </button>
+                            )}
+                          </div>
                         )}
                       </div>
                     </motion.div>
